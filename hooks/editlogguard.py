@@ -20,8 +20,44 @@ WRITE_RES = [
 FILE_TOOLS = ("write_file", "edit_block", "Write", "Edit")
 
 
+# O6 (OI-0821, Rob 2026-11-28 O6 brief step 6): on 2026-11-26 23:31 PST (O3 session 7ad9da34) "cp -p" onto
+# ~/Claude/instructions-backup/task-prompt-library-triage-STATE-2026-11-26.md replaced the post copy an EDIT-LOG row
+# names, and nothing refused it: log-edit.sh checks only the newest name. This hook runs in the session's container and
+# cannot stat a file on the Mac, so the rule is mechanical: a shell cp, mv or > whose destination is a DATED name in
+# instructions-backup must be no-clobber - cp -n, mv -n, set -C / set -o noclobber, or a test ! -e / [ ! -e in the same
+# command. LIMIT, said plainly: a write from inside a heredoc script (shutil.copy2, write_text) is data to this hook and
+# is not seen.
+DATED = re.compile(r"20\d\d-\d\d-\d\d")
+_SHELL_TOOLS = ("Bash", "start_process", "device_bash", "interact_with_process")
+
+
+def backup_clobber(tool, ti):
+    if not tool or not any(tool == t or tool.endswith(t) for t in _SHELL_TOOLS):
+        return None
+    cmd = str(ti.get("command") or ti.get("input") or "")
+    cmd = re.sub(r"<<-?\s*['\"]?(\w+)['\"]?\n.*?\n\1\b", "<<HEREDOC", cmd, flags=re.S)
+    if "instructions-backup" not in cmd or re.search(r"!\s+-e\b|\bset\s+-C\b|noclobber", cmd):
+        return None
+    for seg in re.split(r"&&|\|\||;|\n|\|", cmd):
+        seg = seg.strip()
+        m = re.match(r"^(?:\w+=\S+\s+)*(cp|mv)\s+(.*)$", seg)
+        if m:
+            args = m.group(2).split()
+            flags = "".join(a[1:] for a in args if a.startswith("-") and not a.startswith("--"))
+            dest = args[-1] if args else ""
+            if DATED.search(dest) and "n" not in flags and "--no-clobber" not in args:
+                return "BACKUP-CLOBBER: %s onto the dated backup name %s without no-clobber" % (m.group(1), dest[-90:])
+        r = re.search(r"(?<![>&0-9])>(?!>)\s*(\S+)", seg)
+        if r and DATED.search(r.group(1)):
+            return "BACKUP-CLOBBER: a > redirect onto the dated backup name %s" % r.group(1)[-90:]
+    return None
+
+
 def verdict(tool, tool_input):
     ti = tool_input or {}
+    bc = backup_clobber(tool, ti)
+    if bc:
+        return bc
     blob = json.dumps(ti, ensure_ascii=False)
     blob = blob.encode("utf-8").decode("unicode_escape", errors="ignore") if "\\" in blob else blob
     if "EDIT-LOG.tsv" not in blob:
@@ -54,6 +90,14 @@ def selftest():
         ("Bash", {"command": "cp " + P + "EDIT-LOG.tsv /tmp/EDIT-LOG-copy.tsv"}, False),
         ("Bash", {"command": "printf x >> " + P + ".edit-log-receipt-acks.tsv"}, False),
         ("Bash", {"command": "ls -l"}, False),
+        # O6 OI-0821 controls
+        ("Bash", {"command": "cp -p /x/STATE.md ~/Claude/instructions-backup/task-prompt-library-triage-STATE-2026-11-26.md"}, True),
+        ("mcp__remote-devices__Desktop_Commander__start_process", {"command": "cd ~/Claude/instructions-backup && mv a.md preflight-check.sh-2026-11-28.md", "timeout_ms": 1}, True),
+        ("Bash", {"command": "cat f > ~/Claude/instructions-backup/x-2026-11-28.md"}, True),
+        ("Bash", {"command": "cp -n /x/STATE.md ~/Claude/instructions-backup/task-prompt-library-triage-STATE-2026-11-26.md"}, False),
+        ("Bash", {"command": "test ! -e ~/Claude/instructions-backup/y-2026-11-28.md && cp -p f ~/Claude/instructions-backup/y-2026-11-28.md"}, False),
+        ("Bash", {"command": "cp ~/Claude/instructions-backup/y-2026-11-28.md /tmp/copy.md"}, False),
+        ("Bash", {"command": "cat f >> ~/Claude/instructions-backup/notes-2026-11-28.md"}, False),
     ]
     ok = True
     for tool, inp, deny in cases:
@@ -73,6 +117,11 @@ def main():
     except Exception:
         return 0
     why = verdict(payload.get("tool_name", ""), payload.get("tool_input") or {})
+    if why and why.startswith("BACKUP-CLOBBER"):
+        sys.stderr.write("editlogguard refused this call: %s. A dated backup an EDIT-LOG row names must never be "
+                         "overwritten (OI-0821). Use cp -n or mv -n, or put test ! -e <dest> && before it, or pick a new "
+                         "letter suffix (-2026-11-28b). Nothing was run.\n" % why)
+        return 2
     if why:
         sys.stderr.write("editlogguard refused this call: %s. Append to EDIT-LOG.tsv only through "
                          "zsh ~/Claude/instructions-backup/log-edit.sh (column 1 is UTC). Nothing was run.\n" % why)
