@@ -193,7 +193,17 @@ def guard(tool, tinput):
         cmd = re.sub(r"<<-?\s*['\"]?(\w+)['\"]?\n.*?\n\1\b", "<<HEREDOC", cmd, flags=re.S)  # heredoc bodies are data
         cmd = re.sub(r'"(?:[^"\\]|\\.)*\s(?:[^"\\]|\\.)*"' + r"|'[^']*\s[^']*'", '""', cmd)
     if isinstance(cmd, str) and FOLDER_RE.search(cmd):
+        # O6 (OI-0817): a | inside quotes or written \| is a regex alternation, not a pipe; measured 2026-11-26 15:46 PST
+        # in session 26e32e4c, grep -E 'a|b' <ledger> was refused because "b' <ledger>" became its own segment.
+        cmd = re.sub(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"", lambda m: m.group(0).replace("|", "\x00"), cmd).replace("\\|", "\\\x00")
+        # O6 (OI-0815): VAR=<ledger path> followed by reads of $VAR was refused as a write (session 8f8a8a55, 10:53 PST).
+        # Expand $VAR/${VAR} to the value first, so a later redirect into "$VAR/evidence.log" is still seen and refused,
+        # and let a bare assignment segment count as a read.
+        for var, val in re.findall(r"(?:^|[;&|\n]\s*)([A-Za-z_]\w*)=(\S+)", cmd):
+            if FOLDER_RE.search(val):
+                cmd = re.sub(r"\$\{?" + var + r"\b\}?", lambda _m, v=val: v, cmd)
         segs = [s for s in re.split(r"&&|\|\||;|\n|\|", cmd) if FOLDER_RE.search(s)]
+        segs = [s for s in segs if not re.match(r"^\s*[A-Za-z_]\w*=\S+\s*$", s)]
         if re.search(r"(?<![&<])>{1,2}|\btee\b|-i\b|--in-place", cmd) and any(FOLDER_RE.search(s) for s in re.split(r">{1,2}", cmd)[1:]):
             pass  # a redirect into the ledger: refused below
         elif all(READERS.match(s) for s in segs):
@@ -225,6 +235,14 @@ def export(session, dest):
     shutil.copy2(src, os.path.join(dest, "evidence.log"))
     shutil.copy2(os.path.join(os.path.dirname(src), ".key"), os.path.join(dest, ".ledger-key"))
     os.chmod(os.path.join(dest, ".ledger-key"), 0o600)
+    # O6 (OI-0818): an Agent-subagent reviewer (the only reviewer a cloud session can run) could not see FORGED or CHAIN
+    # BREAK marks, because only ledgerreview.py's claude -p path wrote ledger-verify.txt. export now writes it too, in the
+    # same format, from the SOURCE log and key (a copy edited later does not change it).
+    n, bad = verify(src)
+    with open(os.path.join(dest, "ledger-verify.txt"), "w") as f:
+        for i, why in bad:
+            f.write("LINE %d %s\n" % (i, why))
+        f.write("LEDGER-VERIFY: %d lines, %d bad\n" % (n, len(bad)))
     return os.path.join(dest, "evidence.log")
 
 
@@ -275,6 +293,24 @@ def selftest():
     t("GUARD still refuses a quoted path target with no spaces", guard("Bash", {"command": "echo x >> \"%s\"" % lp})[0], 2)
     t("GUARD still refuses python open on an unspaced quoted path", guard("Bash", {"command": "python3 -c \"open('%s','a').write('x')\"" % lp})[0], 2)
     t("GUARD refuses tee into the real ledger root", guard("Bash", {"command": "echo x | tee -a ~/.claude/imc-evidence/s/evidence.log"})[0], 2)
+    _xd = tempfile.mkdtemp()
+    export(S, _xd)
+    _lv = open(os.path.join(_xd, "ledger-verify.txt")).read()
+    t("O6 OI-0818 export writes ledger-verify.txt with 0 bad on a clean ledger", "bad\n" in _lv and ", 0 bad" in _lv, True)
+    with open(lp, "a") as _f:
+        _f.write("99\tforged\tline\n")
+    _xd2 = tempfile.mkdtemp()
+    export(S, _xd2)
+    t("O6 OI-0818 MUTATION export of a forged-line ledger marks it FORGED in ledger-verify.txt", "FORGED" in open(os.path.join(_xd2, "ledger-verify.txt")).read(), True)
+    _ls = open(lp).read().splitlines(); open(lp, "w").write("\n".join(_ls[:-1]) + "\n")
+    _R = "~/.claude/imc-evidence/s1"
+    t("O6 OI-0815 GUARD allows D=<ledger>; ls and wc of $D", guard("Bash", {"command": "D=%s; ls -la $D; wc -l $D/evidence.log" % _R})[0], 0)
+    t("O6 OI-0815 MUTATION D=<ledger>; echo >> $D/evidence.log is refused", guard("Bash", {"command": "D=%s; echo x >> $D/evidence.log" % _R})[0], 2)
+    t("O6 OI-0815 MUTATION D=<ledger>; cp f ${D}/evidence.log is refused", guard("Bash", {"command": "D=%s && cp /tmp/f ${D}/evidence.log" % _R})[0], 2)
+    t("O6 OI-0817 GUARD allows grep -E 'a|b' on the ledger", guard("Bash", {"command": "grep -n -E 'REC|DECISION' %s/evidence.log" % _R})[0], 0)
+    t("O6 OI-0817 GUARD allows grep a\\|b on the ledger", guard("Bash", {"command": "grep -n 'REC\\|DECISION' %s/evidence.log" % _R})[0], 0)
+    t("O6 OI-0817 GUARD allows grep with a session-id variable", guard("Bash", {"command": "S=abc; grep -c x ~/.claude/imc-evidence/$S/evidence.log"})[0], 0)
+    t("O6 MUTATION a real pipe into a writer is still refused", guard("Bash", {"command": "grep x %s/evidence.log | tee -a %s/evidence.log" % (_R, _R)})[0], 2)
     out = export(S, os.path.join(DIR, "exp"))
     t("export copy verifies with the exported key", verify(out, os.path.join(DIR, "exp", ".ledger-key"))[1], [])
     print("ALL CONTROLS PASSED" if all(res) else "A CONTROL FAILED")

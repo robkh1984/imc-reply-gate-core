@@ -90,7 +90,10 @@ def is_write(tool, tinput):
         return True
     if not tool.startswith("mcp__"):  # 0.3.60: default-deny for every other built-in tool (Monitor, ScheduleWakeup, TaskCreate, ...)
         return not READ_TOOLS.match(tool)
-    return not READ_TOOLS.match(tool) and tool.startswith("mcp__") and not re.search(r"__(get|list|read|search|find|fetch|query|lookup)", tool)
+    # O6 (OI-0829, chat 25e601fc "Default-model memory amendment", 2026-11-28 01:17 PST): mcp__memory__memory_read and
+    # memory_list were refused as writes, because the test wanted "__read" and the name is "__memory_read". A read verb
+    # after one server-specific word ("memory_read", "notion-fetch") is a read too; WRITE_TOOLS above still wins.
+    return not READ_TOOLS.match(tool) and tool.startswith("mcp__") and not re.search(r"__(?:[a-z]+[_-])?(get|list|read|search|find|fetch|query|lookup)", tool)
 
 
 LAST_WRITTEN = None
@@ -324,6 +327,11 @@ def selftest():
     t("MUTATION memory_write with no stamp is refused", decide("mcp__memory__memory_write", {}, S)[0], 2)
     t("MUTATION an unknown MCP write tool is refused", decide("mcp__Foo__do_the_thing", {}, S)[0], 2)
     t("an MCP list_ tool passes", decide("mcp__claude-code-remote__list_triggers", {}, S)[0], 0)
+    t("O6 OI-0829 memory_read passes with no stamp", decide("mcp__memory__memory_read", {"path": "/profile.md"}, S)[0], 0)
+    t("O6 OI-0829 memory_list passes with no stamp", decide("mcp__memory__memory_list", {}, S)[0], 0)
+    t("O6 MUTATION memory_str_replace with no stamp is still refused", decide("mcp__memory__memory_str_replace", {}, S)[0], 2)
+    t("O6 MUTATION memory_append with no stamp is still refused", decide("mcp__memory__memory_append", {}, S)[0], 2)
+    t("O6 MUTATION a notion-update tool with no stamp is still refused", decide("mcp__Notion__notion-update-page", {}, S)[0], 2)
     t("MUTATION a stamp with no session id is refused", write_stamp("", "edit the checker file", "gate for all projects", "ordering rule was not enforced in code").startswith("refused"), True)
     _m = decide("Write", {"file_path": "/x"}, "sess-msg")[1]
     t("the refusal message carries the session id", "--session sess-msg" in _m, True)

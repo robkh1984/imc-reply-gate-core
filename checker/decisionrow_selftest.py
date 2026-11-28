@@ -1,0 +1,41 @@
+"""O6 (Rob 2026-11-28, in "Memory: daily live check, all projects (no project)": "I don't want to see any
+recommendations or actions for me if they are not measured or tested first"; OI-0822 and OI-0823).
+A Rob DECISION: row carries only measured facts: what is KNOWN with the evidence.log line that measured it, what is
+unknown and why no run can measure it, and the CHOICES - never a lean or an action. Controls run sixcol.evidence_fails
+directly against the O2 fixture ledger (fixtures_o2/ledgerroot/fx-o2, 19 hook-written lines). Exit 0 = every control
+classified as expected."""
+import os, sys
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+import sixcol
+LOG = os.path.join(HERE, "fixtures_o2", "ledgerroot", "fx-o2", "evidence.log")
+H = "| ID | Issue/Action | Owner | Recommendation | Pros | Cons with Risks and Mitigations |\n|---|---|---|---|---|---|\n"
+CON = "Con:&nbsp;x<br>• Risk: y<br>• Mitigation: z"
+def row(owner, rec):
+    return H + "| 1 | Whether to apply the staged edit. BLOCKS: none. | %s | %s | p | %s |\n" % (owner, rec, CON)
+GOOD = ("DECISION: known: the edit applies cleanly on a copy (evidence.log L3). Unknown whether it improves the row, "
+        "because no scorer for row quality exists. Choices: (a) apply it, (b) leave the row as it is.")
+cases = [
+    ("PASS control: known with cite, unknown because, choices, no lean", row("Rob", GOOD), set()),
+    ("OI-0822 shape: DECISION with unknown-because only (no known, no choices)",
+     row("Rob", "DECISION: apply or leave; unknown which is better because nothing measures quality."), {"DECISION-ROW"}),
+    ("OI-0823 shape: lean B_Medium with no run",
+     row("Rob", GOOD.replace("Choices:", "I lean B_Medium. Choices:")), {"DECISION-LEAN"}),
+    ("lean 'yes' stated as should", row("Rob", GOOD + " You should pick (a)."), {"DECISION-LEAN"}),
+    ("action: 'approve it'", row("Rob", GOOD + " Approve it."), {"DECISION-LEAN"}),
+    ("known with no evidence.log line", row("Rob", GOOD.replace(" (evidence.log L3)", "")), {"DECISION-ROW"}),
+    ("known cites a line that does not exist", row("Rob", GOOD.replace("L3", "L999")), {"REC-NO-EVIDENCE"}),
+    ("no choices", row("Rob", GOOD.split(" Choices:")[0]), {"DECISION-ROW"}),
+    ("DECISION owned by Claude", row("Claude", GOOD), {"DECISION-ROW"}),
+    ("non-DECISION Rob action with no cited run", row("Rob", "Approve the staged edit."), {"REC-NO-EVIDENCE"}),
+    ("non-DECISION Rob action with a cited run passes the mechanical half",
+     row("Rob", "Paste the field: the draft passed its selftest (evidence.log L1)."), set()),
+]
+bad = 0
+for name, text, want in cases:
+    got = {c for c, _m in sixcol.evidence_fails(text, LOG)}
+    ok = (got == want) if not want else (want <= got) and (not want or got)
+    ok = ok if want else not got
+    bad += 0 if ok else 1
+    print(("ok   " if ok else "MISS ") + name + "  got=" + ",".join(sorted(got)))
+print("DECISIONROW SELFTEST %s (%d of %d)" % ("OK" if not bad else "FAILED", len(cases) - bad, len(cases)))
+sys.exit(1 if bad else 0)

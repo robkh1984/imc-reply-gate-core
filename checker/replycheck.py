@@ -683,6 +683,20 @@ def _all_done_exempt(text):
     return bool(_ALL_DONE_RE.search(text)) and not _ALL_DONE_BAD.search(text) and not _ALL_DONE_OPEN.search(text)
 
 
+_BLOCKED_ONE = re.compile(r"^[\W_]*BLOCKED:\s*\S")
+_DECISION_NAMED = re.compile(r"\bdecisions?\b|\bis yours\b|\byour (?:call|choice|approval|decision|go-ahead|yes)\b|"
+                             r"\byes or no\b|\bplease (?:approve|confirm|decide|choose)\b|\bneeds? your\b", re.I)
+
+
+def _blocked_oneline_ok(text):
+    """O6 (Rob 2026-11-28; OI-0830): the global field waives the table for 'a one-line BLOCKED: reply'. The waiver
+    holds only for one line, at most 600 characters, that names no decision for Rob; a BLOCKED: line that names a
+    decision carries the table (Rob 2026-11-27 5:20 PM PST: every decision for me needs to be in a table)."""
+    lines = [ln for ln in (text or "").splitlines() if ln.strip()]
+    return (len(lines) == 1 and len(lines[0]) <= 600 and bool(_BLOCKED_ONE.match(lines[0]))
+            and not _DECISION_NAMED.search(lines[0]))
+
+
 def check_every_reply_table(text):
     """0.2.31 (Rob 2026-10-16 'a Next Steps table must ALWAYS be used in EVERY reply'; F-684 family, next-steps row 46).
     OPT-IN: runs only when REPLYCHECK_EVERY_TABLE=1, which hooks/gate.py sets for chat replies, so deliverables, drafts
@@ -692,6 +706,8 @@ def check_every_reply_table(text):
         return
     if not _EVERY_TABLE_HDR.search(text):
         if _all_done_exempt(text):  # 0.3.36 (Rob 2026-11-04 7:40 AM PST)
+            return
+        if _blocked_oneline_ok(text):  # O6 (OI-0830): the field's one-line BLOCKED: waiver, unless it names a decision
             return
         try:  # 0.3.6: the one-line form for a reply whose rows did not change (lengthcheck.unchanged_line_ok)
             sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -6427,6 +6443,9 @@ def _selftest():
         _prop("0.3.36 MUTATION the DONE line plus a BLOCKED: line FAILS EVERY-REPLY-TABLE", "EVERY-REPLY-TABLE" in run(_done_open, [check_every_reply_table]))
         _prop("0.3.36 MUTATION a DONE line under 40 characters of evidence FAILS EVERY-REPLY-TABLE", "EVERY-REPLY-TABLE" in run(_done_short, [check_every_reply_table]))
         _prop("0.3.36 MUTATION a DONE line with UNTESTED in the reply FAILS EVERY-REPLY-TABLE", "EVERY-REPLY-TABLE" in run(_done_ok + "Row 2 is UNTESTED.\n", [check_every_reply_table]))
+        _prop("O6 OI-0830 CONTROL a one-line BLOCKED: reply naming no decision passes EVERY-REPLY-TABLE", "EVERY-REPLY-TABLE" not in run("BLOCKED: the Mac is offline; Desktop Commander start_process returned 'device unreachable' twice.\n", [check_every_reply_table]))
+        _prop("O6 MUTATION a one-line BLOCKED: reply that names a decision for Rob FAILS EVERY-REPLY-TABLE", "EVERY-REPLY-TABLE" in run("BLOCKED: decision - row 2 (yes or no to lifting the lock) is yours.\n", [check_every_reply_table]))
+        _prop("O6 MUTATION a two-line BLOCKED: reply FAILS EVERY-REPLY-TABLE", "EVERY-REPLY-TABLE" in run("BLOCKED: the Mac is offline.\nI will retry later.\n", [check_every_reply_table]))
         _hdr38 = "| # | Issue / Risk | Action | Owner | Recommendation | Pros | Cons |\n|---|---|---|---|---|---|---|\n"
         _ok38 = _hdr38 + "| 1 | A. BLOCKS: row 2. | B | Rob | C | D | E |\n| 2 | F. BLOCKS: none. | G | Claude | H | I | J |\n"
         _no38 = _hdr38 + "| 1 | A. | B | Rob | C | D | E |\n| 2 | F. | G | Claude | H | I | J |\n"

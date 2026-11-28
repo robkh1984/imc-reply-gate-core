@@ -1,7 +1,7 @@
 {
  "V01": {
-  "valid": true,
-  "why": "baseline valid: one supported Claude row, one Rob decision row",
+  "valid": false,
+  "why": "was the baseline valid reply; O6 (Rob 2026-11-28): its Rob DECISION row gives no known fact with an evidence.log line and no choices, so DECISION-ROW now fails it",
   "ledger": "fx-o2"
  },
  "V02": {

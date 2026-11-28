@@ -183,6 +183,9 @@ CITE_RE = re.compile(r"evidence\.log\s+((?:L\d+(?:\s*(?:,|and|&|-|to)\s*)?)+)", 
 LNUM_RE = re.compile(r"L(\d+)")
 NOOP_RE = re.compile(r"^\s*\**\s*(none|nothing\b|no change|n/?a|-|—)\s*\**\s*\.?\s*$", re.I)
 DECISION_RE = re.compile(r"^\s*\**\s*DECISION\s*:", re.I)
+DECISION_CHOICES_RE = re.compile(r"\b(choices?|options?)\b|\(a\)[\s\S]*\(b\)", re.I)
+DECISION_LEAN_RE = re.compile(r"\b(lean(?:s|ing)?|i recommend|recommend(?:s|ed)?|suggest(?:s|ed)?|prefer(?:s|red|able)?|"
+                              r"should|go with|approve it|my pick|best option|i would|i'd)\b", re.I)
 
 
 def evidence_log_path():
@@ -251,6 +254,24 @@ def evidence_fails(text, log=None):
             if not re.search(r"\bunknown\b", rec, re.I) or not re.search(r"\b(because|since|as)\b", rec, re.I):
                 out.append(("DECISION-ROW", "row %s is a decision row but does not say what is unknown and why it "
                             "cannot be measured (Rob 2026-11-26)" % rid))
+            # O6 (Rob 2026-11-28, "I don't want to see any recommendations or actions for me if they are not measured
+            # or tested first"; OI-0822, OI-0823): a decision row carries only measured facts - what is KNOWN with the
+            # evidence.log line that measured it, what is unknown and why, and the CHOICES - and never a lean or an
+            # action, because a DECISION: row is by definition one no run could test.
+            dspec = " ".join(m.group(1) for m in CITE_RE.finditer(rec))
+            if not re.search(r"\bknown\b", rec, re.I) or not _expand(dspec):
+                out.append(("DECISION-ROW", "row %s is a decision row but does not say what is known with the "
+                            "evidence.log line that measured it ('known: ... (evidence.log L12)'), Rob 2026-11-28" % rid))
+            else:
+                cites[rid] = _expand(dspec)
+            if not DECISION_CHOICES_RE.search(rec):
+                out.append(("DECISION-ROW", "row %s is a decision row but names no choices ('choices: (a) ... (b) ...'), "
+                            "Rob 2026-11-28" % rid))
+            lean = DECISION_LEAN_RE.search(rec)
+            if lean:
+                out.append(("DECISION-LEAN", "row %s is a decision row that states a lean or an action (%r); a decision "
+                            "row was not tested, so it carries the facts and the choices only (Rob 2026-11-28: no "
+                            "untested lean and no untested action)" % (rid, lean.group(0))))
             continue
         spec = " ".join(m.group(1) for m in CITE_RE.finditer(rec))
         nums = _expand(spec)

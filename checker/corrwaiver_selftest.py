@@ -31,11 +31,13 @@ rc, err = run(base + [FB], "**CORRECTION:** bold marker still counts.\n- CORRECT
 chk("MUTATION emphasis and bullet before CORRECTION: still pass", rc == 0, "rc=%s %s" % (rc, err))
 rc, err = run(base, "CORRECTION: no hook feedback in this turn.")
 chk("CONTROL same text with no hook feedback in the turn is still refused for no table", rc == 2 and "EVERY-REPLY-TABLE" in err, "rc=%s %s" % (rc, err))
-rc, err = run(base + [FB], "CORRECTION: one line.\nAnd a plain sentence that is not a correction.")
+# O6 (2026-11-28): a short table-less line naming no decision after a block is now waived (quiet_after_block), so
+# these two controls use a reply over PROGRESS_MAX (400) characters, which must still carry the table.
+rc, err = run(base + [FB], "CORRECTION: one line.\nAnd a plain sentence that is not a correction." + " This is a long substantive paragraph." * 12)
 chk("CONTROL a mixed reply is still refused", rc == 2 and "EVERY-REPLY-TABLE" in err, "rc=%s %s" % (rc, err))
 rc, err = run([U("u1", MARK + "\nfirst"), A("a1", "x"), FB, U("u2", "a new real prompt")], "CORRECTION: feedback belongs to an earlier turn.")
 chk("CONTROL hook feedback from an earlier turn waives nothing", rc == 2 and "EVERY-REPLY-TABLE" in err, "rc=%s %s" % (rc, err))
-rc, err = run(base + [FB], "Plain reply with no table and no correction prefix.")
+rc, err = run(base + [FB], "Plain reply with no table and no correction prefix." + " This is a long substantive paragraph." * 12)
 chk("CONTROL a plain table-less reply after feedback is still refused", rc == 2 and "EVERY-REPLY-TABLE" in err, "rc=%s %s" % (rc, err))
 rc, err = run(base + [FB], "CORRECTION: " + "x" * 3000)
 chk("CONTROL a CORRECTION-only reply over the length cap is still refused", rc == 2 and "EVERY-REPLY-TABLE" in err, "rc=%s %s" % (rc, err))

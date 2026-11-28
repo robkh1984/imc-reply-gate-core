@@ -439,11 +439,30 @@ CORRECTION_MAX = 2500
 CORR_LINE = re.compile(r"^[\W_]*(?:CORRECTION|BLOCKED):\s*\S")  # 0.3.52: a one-line BLOCKED: after Stop-hook feedback is the reply the hook text asks for (Rob 2026-11-17 8:53 AM PST)
 
 
+# O6 (Rob 2026-11-28, OI-0825 and OI-0830): a table-less reply that names a decision for Rob is never waived - a decision
+# goes in a table (Rob 2026-11-27 5:20 PM PST: "Every decision for me needs to be in a table or else it is buried in
+# text"). Measured live in session fcf2c582 (O6, 2026-11-28 ~12:10 PST): block 1 said "Do NOT resend the table ... Send
+# NO CORRECTION line this turn", the one short line that followed was then failed by EVERY-REPLY-TABLE (block 2), so no
+# reply could pass. Now: the table block asks for ONE corrected re-send, and a short table-less line after any block
+# that names no decision owes no table.
+DECISION_NAMED_RE = re.compile(r"\bdecisions?\b|\bis yours\b|\byour (?:call|choice|approval|decision|go-ahead|yes)\b|"
+                               r"\byes or no\b|\bplease (?:approve|confirm|decide|choose)\b|\bneeds? your\b", re.I)
+
+
+def quiet_after_block(text):
+    """True for a table-less line of at most PROGRESS_MAX characters that names no decision for Rob (O6)."""
+    t = (text or "").strip()
+    return bool(t) and len(t) <= PROGRESS_MAX and not TABLE_HEADER_RE.search(t) and not DECISION_NAMED_RE.search(t)
+
+
 def correction_only(text):
     """True when every non-blank line starts with 'CORRECTION:' (markdown emphasis or a bullet may precede it),
-    the text has no next-steps table and is at most CORRECTION_MAX characters."""
+    the text has no next-steps table and is at most CORRECTION_MAX characters.
+    O6: False when the text names a decision for Rob - that reply carries the table."""
     lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
     if not lines or len(text) > CORRECTION_MAX or TABLE_HEADER_RE.search(text):
+        return False
+    if DECISION_NAMED_RE.search(text):
         return False
     if all(CORR_LINE.match(ln) for ln in lines):
         return True
@@ -1632,7 +1651,7 @@ def main():
         fails += duplicate_fails(text, pending, key)
     corr_waiver = False
     try:
-        if mode in ("stop", "pretool") and tp and correction_only(text) and turn_has_hook_feedback(read_entries(tp)):
+        if mode in ("stop", "pretool") and tp and (correction_only(text) or quiet_after_block(text)) and turn_has_hook_feedback(read_entries(tp)):
             corr_waiver = True
             fails = [(c, m) for c, m in fails if c != "EVERY-REPLY-TABLE"]
             log(mode, "note", session=session, detail="EVERY-REPLY-TABLE waived: CORRECTION-only reply after Stop-hook feedback this turn (0.3.12)")
@@ -1788,10 +1807,11 @@ def main():
         rows = max(tinfo[1] if tinfo else 0, int((pending or {}).get("rows") or 0))
         sys.stderr.write("imc-reply-gate blocked this reply (%d of %d this turn). "
                          "THE BLOCKED TEXT IS ALREADY ON ROB'S SCREEN, AND IT CARRIED A NEXT-STEPS TABLE. "
-                         "Do NOT resend the table: one set of tables per reply, and no table repeated within "
-                         "a reply (Rob 2026-10-17 9:57 PM PDT). Send NO CORRECTION line this turn. "
-                         "In your next regular reply, above its table, name each failing row by its number and give "
-                         "the corrected cell text; the corrected table goes out once, whole, there. To point at the failing sentence, put it in double quotes or a code block; quoted text is not checked as your own claim. Failures:\n" % (n, MAX_BLOCKS))
+                         "Re-send the corrected table ONCE, now (O6, Rob 2026-11-28): above it, name each failing row by "
+                         "its number with the corrected cell text; write it to a draft, run checker/precheck.py on it, and "
+                         "send it through SendUserMessage. That re-send is this turn's one corrected table; never send it "
+                         "a third time. If you cannot fix it this turn, end with one line of at most %d characters that "
+                         "names no decision (a line naming a decision for Rob must carry the table). To point at the failing sentence, put it in double quotes or a code block; quoted text is not checked as your own claim. Failures:\n" % (n, MAX_BLOCKS, PROGRESS_MAX))
         for c, m in live:
             sys.stderr.write("FAIL  [%s] %s\n" % (c, m))
         sys.exit(2)
