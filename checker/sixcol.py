@@ -183,6 +183,8 @@ CITE_RE = re.compile(r"evidence\.log\s+((?:L\d+(?:\s*(?:,|and|&|-|to)\s*)?)+)", 
 LNUM_RE = re.compile(r"L(\d+)")
 NOOP_RE = re.compile(r"^\s*\**\s*(none|nothing\b|no change|n/?a|-|—)\s*\**\s*\.?\s*$", re.I)
 DECISION_RE = re.compile(r"^\s*\**\s*DECISION\s*:", re.I)
+DECISION_RECO_RE = re.compile(r"^\s*\**\s*(?:Recommended|Recommendation|RECOMMEND)\s*:", re.I)
+DECISION_NORECO_RE = re.compile(r"^\s*\**\s*No recommendation\s*:", re.I)
 DECISION_CHOICES_RE = re.compile(r"\b(choices?|options?)\b|\(a\)[\s\S]*\(b\)", re.I)
 DECISION_LEAN_RE = re.compile(r"\b(lean(?:s|ing)?|i recommend|recommend(?:s|ed)?|suggest(?:s|ed)?|prefer(?:s|red|able)?|"
                               r"should|go with|approve it|my pick|best option|i would|i'd)\b", re.I)
@@ -267,10 +269,30 @@ def evidence_fails(text, log=None):
             if not DECISION_CHOICES_RE.search(rec):
                 out.append(("DECISION-ROW", "row %s is a decision row but names no choices ('choices: (a) ... (b) ...'), "
                             "Rob 2026-11-28" % rid))
-            lean = DECISION_LEAN_RE.search(rec)
+            # O6b (Rob 2026-11-29 08:47 PST, on three rows that carried only choices: "These are not recommendations.
+            # These are options"). The 2026-11-28 rule bars an UNTESTED lean, not a recommendation: a decision row
+            # names its recommended choice in one 'Recommended:' sentence that cites the evidence.log lines measuring
+            # its basis, or says 'No recommendation:' and why no run can support one. A lean anywhere else, or one
+            # with no cited line, is still refused (DECISION-LEAN).
+            sents = re.split(r"(?<=[.!?])\s+", rec)
+            reco = [x for x in sents if DECISION_RECO_RE.match(x)]
+            norec = [x for x in sents if DECISION_NORECO_RE.match(x) and len(x) >= 40]
+            if reco:
+                rspec = " ".join(m.group(1) for m in CITE_RE.finditer(reco[0]))
+                if not _expand(rspec):
+                    out.append(("DECISION-LEAN", "row %s's Recommended: sentence cites no evidence.log line; a recommended "
+                                "choice needs the measured basis beside it (Rob 2026-11-28 and 2026-11-29)" % rid))
+                else:
+                    cites[rid] = sorted(set(cites.get(rid, [])) | set(_expand(rspec)))
+            elif not norec:
+                out.append(("DECISION-NO-RECO", "row %s gives choices but no recommendation (Rob 2026-11-29: 'These are "
+                            "not recommendations. These are options'): add 'Recommended: (x) because <measured basis> "
+                            "(evidence.log Ln).' or 'No recommendation: <why no run can support one>.'" % rid))
+            rest = " ".join(x for x in sents if x not in reco and x not in norec)
+            lean = DECISION_LEAN_RE.search(rest)
             if lean:
-                out.append(("DECISION-LEAN", "row %s is a decision row that states a lean or an action (%r); a decision "
-                            "row was not tested, so it carries the facts and the choices only (Rob 2026-11-28: no "
+                out.append(("DECISION-LEAN", "row %s states a lean or an action (%r) outside its Recommended: sentence; "
+                            "put the recommended choice and its cited basis in that one sentence (Rob 2026-11-28: no "
                             "untested lean and no untested action)" % (rid, lean.group(0))))
             continue
         spec = " ".join(m.group(1) for m in CITE_RE.finditer(rec))

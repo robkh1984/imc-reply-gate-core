@@ -13,7 +13,9 @@ CON = "Con:&nbsp;x<br>• Risk: y<br>• Mitigation: z"
 def row(owner, rec):
     return H + "| 1 | Whether to apply the staged edit. BLOCKS: none. | %s | %s | p | %s |\n" % (owner, rec, CON)
 GOOD = ("DECISION: known: the edit applies cleanly on a copy (evidence.log L3). Unknown whether it improves the row, "
-        "because no scorer for row quality exists. Choices: (a) apply it, (b) leave the row as it is.")
+        "because no scorer for row quality exists. Choices: (a) apply it, (b) leave the row as it is. "
+        "Recommended: (a), because the copy run shows it changes only the target text (evidence.log L3).")
+OPTIONS_ONLY = GOOD.split(" Recommended:")[0]
 cases = [
     ("PASS control: known with cite, unknown because, choices, no lean", row("Rob", GOOD), set()),
     ("OI-0822 shape: DECISION with unknown-because only (no known, no choices)",
@@ -24,7 +26,10 @@ cases = [
     ("action: 'approve it'", row("Rob", GOOD + " Approve it."), {"DECISION-LEAN"}),
     ("known with no evidence.log line", row("Rob", GOOD.replace(" (evidence.log L3)", "")), {"DECISION-ROW"}),
     ("known cites a line that does not exist", row("Rob", GOOD.replace("L3", "L999")), {"REC-NO-EVIDENCE"}),
-    ("no choices", row("Rob", GOOD.split(" Choices:")[0]), {"DECISION-ROW"}),
+    ("no choices", row("Rob", GOOD.split(" Choices:")[0] + " Recommended: (a), because the copy applies (evidence.log L3)."), {"DECISION-ROW"}),
+    ("O6b Rob 2026-11-29: options only, no recommendation", row("Rob", OPTIONS_ONLY), {"DECISION-NO-RECO"}),
+    ("O6b Recommended: sentence with no evidence.log line", row("Rob", OPTIONS_ONLY + " Recommended: (a), because it is simpler."), {"DECISION-LEAN"}),
+    ("O6b No recommendation: with its reason passes", row("Rob", OPTIONS_ONLY + " No recommendation: both choices rest on your intent, which no run can measure."), set()),
     ("DECISION owned by Claude", row("Claude", GOOD), {"DECISION-ROW"}),
     ("non-DECISION Rob action with no cited run", row("Rob", "Approve the staged edit."), {"REC-NO-EVIDENCE"}),
     ("non-DECISION Rob action with a cited run passes the mechanical half",
