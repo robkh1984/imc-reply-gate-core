@@ -1,7 +1,7 @@
 {
  "files": {
   ".claude-plugin/plugin.json": "4a14b857d1b7fe4afd535646ab9717d9ec8ee1570483c84e1c3d67bad7c4626f",
-  "CORE-RELEASE.txt": "c85043b0598819aad2c86f49ea52975c37a03c5871ad137c14b900ff35b65197",
+  "CORE-RELEASE.txt": "cc8732d8c8fc276ecd6f4cebb3bb7fefde647e82640e48dffaaebe8e89c93ef2",
   "checker/.jargon-terms.tsv": "5ba32fb081a60d0d79e827317671edb202a677686004a42f7a262638af3cc412",
   "checker/.sent-mismatch-ack.tsv": "7ed8ce5da018d042da79c056598dd2b9477f59beb1ec171814540c1bf24dd6ee",
   "checker/acronym_check.py": "a6886d54e0ada7f2c1b7e0cd81f1db83b4a96d948b3741ed1297ed646b708184",
@@ -114,6 +114,7 @@
   "checker/sendpath_selftest.py": "31e814b63d1ce0ea2b080df7d5e912b2e23719661bf67d8a6b9339bcf0e02ffe",
   "checker/sixcol.py": "5760f94461cf60f2c1d8cd37a6e76249397e928cdf158cac1350bca201ffc943",
   "checker/stopjson_selftest.py": "717dfed76e0496f8422c04178a7ef130cbc77ef74a174450ab4ed1c2137c621a",
+  "checker/stopsend_selftest.py": "a3589c12da879f84a12ae013ee9e6f33b75bfbb3dd07121729531e4d7d1266dc",
   "checker/tablefinal_selftest.py": "bdfc3c0a57bf3012a395ddc8e2f4f8ee20e8265c0f27f13d9599103b7ccc2f6d",
   "checker/tablelost_selftest.py": "1a4aa1cc3520194a463d9722d313ab7a2570ee0c1c4fb6a77f9b6cfdfe66ee05",
   "checker/tabletwice_selftest.py": "0a70dfc7c3e82df6a3e3e164a5041a9f6bdd5f8e7a4efa4613c00af3b0f822d6",
@@ -125,7 +126,7 @@
   "hooks/agentguard.py": "827e4ace54049f80041dda02d9c6991b88a0068f75a7dd7b0fc0f8e1228d60b8",
   "hooks/approvalledger.py": "6ab384d2f80cbced14544d6d58056d2f7a350f465f0ece49fe14b01b1926478e",
   "hooks/editlogguard.py": "9063252afcd532ec10f6f06efdc3a5b3b763de0f8ec71ad5eabf5ea305279c44",
-  "hooks/gate.py": "3610c96797cb12638fc30c6aaba62baa67eb2eeac70d0be7f290ed58f8d32e43",
+  "hooks/gate.py": "cc55ad9c710dcd25c46c98d82ed0329991386eb82ef46d3663e040220447335c",
   "hooks/guardguard.py": "0360b2a9b4b2827d7155421677436de2892e75b89f57d6dd1bc0ab2166391458",
   "hooks/intakeguard.py": "45175977a622f0eebfdc6637c4fb86f7c8e971ba7cecbc68ac78bb1a34b1d2dc",
   "hooks/ledger.py": "3d4c22fb306733c8d00c7f0a56af4321095826b2c2e5c11c2b9709c2e1cbd9fb",
@@ -134,6 +135,6 @@
   "hooks/reviewer-rubric.txt": "d4f55fd0e301977d65de457ba6adae76e6c82b1649745a0512a211f40ef8cbf8",
   "hooks/reviewpanel.py": "d330db1faa5d2355c2fa66fc863d21387142904966cac979913978be143548cc"
  },
- "serial": 34,
- "version": "0.4.32"
+ "serial": 35,
+ "version": "0.4.33"
 }

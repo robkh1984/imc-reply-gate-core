@@ -575,6 +575,43 @@ def bump(session, key):
     return s["blocks"]
 
 
+def note_prompt(session):
+    """0.4.33 (OI-0846, Rob 2026-11-29 21:41 PST "WHY DID YOU STOP??? File this as a bug."): the cloud harness can send
+    the Stop hook an empty transcript_path and write no transcript at all (measured in session f03b8897: no jsonl
+    under ~/.claude/projects). The gate then could not see the SendUserMessage table delivered this turn and blocked
+    the closing line twice for EVERY-REPLY-TABLE. UserPromptSubmit records when the turn began; a pretool allow of a
+    stamped SendUserMessage table records when the table went out. Stop compares the two when the transcript is
+    unreadable."""
+    st = _load_state()
+    _sess(st, session)["prompt_ts"] = datetime.datetime.now().timestamp()
+    _save_state(st)
+
+
+def note_sent_table(session):
+    st = _load_state()
+    _sess(st, session)["sent_table_ts"] = datetime.datetime.now().timestamp()
+    _save_state(st)
+
+
+def state_turn(session):
+    """(turn key, sent-table-this-turn) from the hook's own state, for a Stop with no readable transcript."""
+    s = _load_state()["sessions"].get(session) or {}
+    pts, sts = s.get("prompt_ts") or 0, s.get("sent_table_ts") or 0
+    return ("prompt-%s" % pts if pts else "transcript-unreadable"), bool(pts and sts > pts)
+
+
+def resolve_transcript(tp):
+    """0.4.33: an empty transcript_path falls back to checker/transcript_util.find_transcript(), as precheck does."""
+    if tp and os.path.isfile(tp):
+        return tp
+    try:
+        sys.path.insert(0, os.path.join(ROOT, "checker"))
+        import transcript_util
+        return transcript_util.find_transcript() or tp
+    except Exception:
+        return tp
+
+
 def get_pending(session):
     return (_load_state()["sessions"].get(session) or {}).get("pending_table")
 
@@ -953,6 +990,10 @@ def promptreminder(payload):
     the plugin loads in (not only project sessions): the 2026-10-17 to 2026-10-24 failures were a retrieval failure, the
     rule existed in memory and was not consulted at send time."""
     log("prompt", "note", detail="reminder printed", session=str(payload.get("session_id", "")))
+    try:
+        note_prompt(str(payload.get("session_id", "")))
+    except Exception:
+        pass
     print(PROMPT_REMINDER)
     try:  # 0.3.23: an open promise from an earlier reply of this session
         pr = _load_promises().get(str(payload.get("session_id", "")))
@@ -990,7 +1031,7 @@ def duplicate_fails(text, pending, key):
         return []
     return [("TABLE-DUPLICATE", "the previous reply in this session was blocked for its prose only; its "
              "next-steps table passed and is already on Rob's screen, and this reply repeats it (%d of %d rows "
-             "verbatim). Send NO further text this turn: no CORRECTION line, no second table. Put the corrected wording at the top of your next reply, above its one table. Do NOT resend the table."
+             "verbatim). Send NO further reply text this turn (this does not end your work: if work remains that needs nothing from Rob, keep going with tool calls; OI-0846): no CORRECTION line, no second table. Put the corrected wording at the top of your next reply, above its one table. Do NOT resend the table."
              % (len(old & set(new)), len(old)))]
 
 
@@ -1479,6 +1520,8 @@ def main():
         promptreminder(payload)
     session = str(payload.get("session_id", ""))
     tp = payload.get("transcript_path") or ""
+    if mode in ("stop", "pretool"):
+        tp = resolve_transcript(tp)
     tool = payload.get("tool_name")
     markers = MARKERS + PUSH_MARKERS if (mode == "pretool" and tool == "PushNotification") else MARKERS
     try:
@@ -1634,10 +1677,15 @@ def main():
                 fails += _rc
             else:
                 log(mode, "note", session=session, detail="RULING-COVERS-ROW (warn): " + _rc[0][1][:200])
+    tp_ok = True
     try:
         key = turn_key(read_entries(tp))
     except Exception:
-        key = "transcript-unreadable"
+        tp_ok = False
+        try:
+            key = state_turn(session)[0]
+        except Exception:
+            key = "transcript-unreadable"
     # 0.2.4 TABLE-RESEND: Stop only, in every session. A pending table comes from this session's last Stop block.
     # 0.2.5 TABLE-DUPLICATE: when that block did not involve the table, repeating the table fails instead.
     pending = None
@@ -1652,6 +1700,13 @@ def main():
                 log(mode, "note", session=session, detail="EVERY-REPLY-TABLE waived: a stamped table was already sent by SendUserMessage this turn")
         except Exception as e:
             log(mode, "note", session=session, detail="turn_sent_table failed: %s" % e)
+        if not tp_ok and not table_info(text):
+            try:
+                if state_turn(session)[1]:
+                    fails = [(c, m) for c, m in fails if c != "EVERY-REPLY-TABLE"]
+                    log(mode, "note", session=session, detail="EVERY-REPLY-TABLE waived: no transcript; hook state records a stamped SendUserMessage table after this turn's prompt")
+            except Exception as e:
+                log(mode, "note", session=session, detail="state_turn failed: %s" % e)
         try:
             # 0.3.53 TABLE-TWICE-IN-TURN (Rob 2026-11-17 9:01 AM PST, "Why were there repeats of your reply?"): a delivered
             # SendUserMessage table plus a table in the closing text shows Rob the table twice in one turn.
@@ -1732,6 +1787,11 @@ def main():
             _mark_sent(session, norm_sha(rawtext))
         except Exception:
             pass
+        try:
+            if tool == "SendUserMessage" and precheck == "matched":
+                note_sent_table(session)
+        except Exception:
+            pass
     if not live:
         if pending:
             try:
@@ -1806,7 +1866,7 @@ def main():
                              "THE BLOCKED TEXT IS ALREADY ON ROB'S SCREEN. This closing text has no table; it is %d "
                              "characters, over the %d-character limit for unstamped text (PRECHECK-MISSING). This block "
                              "is about the closing text only and says nothing about any table sent earlier this "
-                             "turn. Send NO further text this turn. From the next reply on, keep the "
+                             "turn. Send NO further reply text this turn (this does not end your work: if work remains that needs nothing from Rob, keep going with tool calls; OI-0846). From the next reply on, keep the "
                              "closing line at %d characters or fewer, or precheck it.\n"
                              % (n, MAX_BLOCKS, len(text.strip()), PROGRESS_MAX, PROGRESS_MAX))
             sys.exit(2)
@@ -1820,7 +1880,7 @@ def main():
         # 0.2.5: the block is about the prose only. The table already on Rob's screen passed.
         sys.stderr.write("imc-reply-gate blocked this reply (%d of %d this turn). "
                          "THE BLOCKED TEXT IS ALREADY ON ROB'S SCREEN. The table above passed; do NOT resend it. "
-                         "Send NO further text this turn: no CORRECTION line. Put the corrected prose at the top of your next reply, above its one table. A repeated table fails TABLE-DUPLICATE - two "
+                         "Send NO further reply text this turn (this does not end your work: if work remains that needs nothing from Rob, keep going with tool calls; OI-0846): no CORRECTION line. Put the corrected prose at the top of your next reply, above its one table. A repeated table fails TABLE-DUPLICATE - two "
                          "tables per reply is what Rob called confusing (2026-10-14 13:36 PDT). To point at the failing sentence, put it in double quotes or a code block; quoted text is not checked as your own claim. Failures:\n" % (n, MAX_BLOCKS))
         for c, m in live:
             sys.stderr.write("FAIL  [%s] %s\n" % (c, m))
@@ -1840,7 +1900,7 @@ def main():
     sys.stderr.write("imc-reply-gate blocked this reply (%d of %d this turn). "
                      "THE BLOCKED TEXT IS ALREADY ON ROB'S SCREEN (measured 2026-10-04 for both the final "
                      "reply and SendUserMessage). DO NOT RESEND IT WHOLE - that is what makes a duplicate. "
-                     "Send NO further text this turn and no CORRECTION line; put the corrected sentences at the top of your next reply, above its table. To point at the failing sentence, put it in double quotes or a code block; quoted text is not checked as your own claim. Failures:\n" % (n, MAX_BLOCKS))
+                     "Send NO further reply text this turn (this does not end your work: if work remains that needs nothing from Rob, keep going with tool calls; OI-0846) and no CORRECTION line; put the corrected sentences at the top of your next reply, above its table. To point at the failing sentence, put it in double quotes or a code block; quoted text is not checked as your own claim. Failures:\n" % (n, MAX_BLOCKS))
     for c, m in live:
         sys.stderr.write("FAIL  [%s] %s\n" % (c, m))
     sys.exit(2)
