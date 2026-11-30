@@ -119,7 +119,7 @@ def main(argv):
     # blocked text reached Rob's screen. Precheck now runs the same check, with the gate's own task REPLY FORM waiver.
     if os.environ.get("IMC_EVERY_REPLY_TABLE") != "0":
         try:
-            _tf = bool(_tr0) and gate.task_form_no_table(gate.read_entries(_tr0))
+            _tf = bool(_tr0) and gate.task_report_no_rob_item(gate.read_entries(_tr0), open(draft, encoding="utf-8", errors="replace").read())  # O7 OI-0834
         except Exception:
             _tf = False
         if not _tf:

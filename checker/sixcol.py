@@ -248,6 +248,12 @@ def evidence_fails(text, log=None):
             continue
         owner, rec = c[2], c[3]
         if NOOP_RE.match(rec):
+            # O7 (OI-0842, Rob 2026-11-29: "This is not a recommendation, and I'm not the Owner"): a Rob-owned row that
+            # recommends nothing asks Rob for nothing, so it does not go in the table. A Claude no-op row still passes.
+            if owner.strip().lower() == "rob":
+                out.append(("ROB-NOOP-ROW", "row %s is owned by Rob but its Recommendation is %r, so it asks Rob for "
+                            "nothing; a row that asks Rob for nothing does not go in the table. Drop it, or give the action "
+                            "or DECISION: with its measured basis (OI-0842)" % (rid, rec.strip()[:30])))
             continue
         if DECISION_RE.match(rec):
             if owner.strip().lower() != "rob":

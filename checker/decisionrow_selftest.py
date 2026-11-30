@@ -34,6 +34,11 @@ cases = [
     ("non-DECISION Rob action with no cited run", row("Rob", "Approve the staged edit."), {"REC-NO-EVIDENCE"}),
     ("non-DECISION Rob action with a cited run passes the mechanical half",
      row("Rob", "Paste the field: the draft passed its selftest (evidence.log L1)."), set()),
+    # O7 (OI-0842, Rob 2026-11-29: 'This is not a recommendation, and I'm not the Owner'): a Rob row that recommends
+    # nothing asks Rob for nothing, so it does not belong in the table.
+    ("O7 OI-0842 Rob row with Recommendation None", row("Rob", "None"), {"ROB-NOOP-ROW"}),
+    ("O7 OI-0842 Rob row with Recommendation No change", row("Rob", "No change."), {"ROB-NOOP-ROW"}),
+    ("O7 OI-0842 CONTROL Claude row with Recommendation None passes", row("Claude", "None"), set()),
 ]
 bad = 0
 for name, text, want in cases:

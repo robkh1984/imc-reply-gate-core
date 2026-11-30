@@ -489,17 +489,32 @@ def turn_has_hook_feedback(entries):
                for e in entries[start:])
 
 
-def task_form_no_table(entries):
-    """0.3.65 (Rob 2026-11-18 6:02 PM PST, "WHY DID YOU STOP???", OI-0474): a scheduled task whose own prompt fixes a
-    table-less REPLY FORM ("no table") was blocked twice by EVERY-REPLY-TABLE on its 07:34 PST run. True when the
-    session's first real user message carries both "REPLY FORM" and "no table"."""
-    for e in entries:
-        if e.get("type") == "user" and not e.get("isSidechain") and not is_tool_result(e):
-            c = (e.get("message") or {}).get("content")
-            if isinstance(c, list):
-                c = " ".join(b.get("text", "") for b in c if isinstance(b, dict))
-            t = c if isinstance(c, str) else ""
-            return bool(re.search(r"REPLY FORM", t) and re.search(r"\bno table\b", t, re.I))
+NEEDS_ROB_NONE = re.compile(r"^[\W_]*NEEDS ROB:\s*none\b[\s.]*$", re.I | re.M)
+
+
+def task_report_no_rob_item(entries, text):
+    """O7 (Rob 2026-11-29, OI-0834; replaces 0.3.65 task_form_no_table, which waived EVERY-REPLY-TABLE for ANY task
+    whose prompt said "REPLY FORM" and "no table", so a task that named a decision for Rob passed with no table).
+    The global field waives the table only for "a task report that names no action or decision for me". True only
+    when the newest real prompt is a scheduled-trigger turn AND the report carries the line "NEEDS ROB: none", which
+    the shared task REPLY FORM requires when nothing is for Rob. PROSE-DECISION still refuses an ask in prose."""
+    return is_scheduled_turn(entries) and bool(NEEDS_ROB_NONE.search(text or ""))
+
+
+def is_scheduled_turn(entries):
+    """True when the newest real user prompt (not a tool result, sidechain, hook feedback, compaction summary) is a
+    scheduled-trigger firing."""
+    for e in reversed(entries):
+        if e.get("type") != "user" or e.get("isSidechain") or is_tool_result(e):
+            continue
+        if (e.get("origin") or {}).get("subkind") == "scheduled-trigger":
+            return True
+        if e.get("isCompactSummary") or _is_hook_feedback(e):
+            continue
+        c = (e.get("message") or {}).get("content")
+        if isinstance(c, list):
+            c = " ".join(b.get("text", "") for b in c if isinstance(b, dict))
+        return isinstance(c, str) and c.lstrip().startswith("[SCHEDULED TASK")
     return False
 
 
@@ -1091,7 +1106,10 @@ def _is_notification(e):
     'task-notification'. turn_key and turn_key_of counted each one as a new prompt from Rob, so the per-turn block cap
     (MAX_BLOCKS) and the panel round cap (MAX_ROUNDS) reset on every wake-up and never ended the loop."""
     o = e.get("origin")
-    return isinstance(o, dict) and o.get("kind") == "task-notification"
+    # O7 (2026-11-29, OI-0834): a scheduled-trigger firing also carries kind 'task-notification', but it is the task's
+    # own prompt, not a background wake-up. Counting it as one made every table-less task report a 'wake-up reply' and
+    # every short task report a correction after 'hook feedback', so both table checks were skipped in every task run.
+    return isinstance(o, dict) and o.get("kind") == "task-notification" and o.get("subkind") != "scheduled-trigger"
 
 
 def wakeup_reply(entries):
@@ -1105,7 +1123,10 @@ def wakeup_reply(entries):
             c = " ".join(str(b.get("text", "")) for b in c if isinstance(b, dict) and b.get("type") == "text")
         if isinstance(c, str) and c.lstrip().lower().startswith("stop hook feedback"):
             continue
-        return _is_notification(e)
+        # O7 (2026-11-29, OI-0834): a scheduled-trigger firing also carries origin.kind 'task-notification' (see
+        # newest_prompt_is_human), so every table-less scheduled task report passed here as a 'wake-up' whatever it asked
+        # of Rob. The task's own prompt is not a background wake-up; its report is judged by task_report_no_rob_item.
+        return _is_notification(e) and (e.get("origin") or {}).get("subkind") != "scheduled-trigger"
     return False
 
 
@@ -1658,9 +1679,9 @@ def main():
     except Exception as e:
         log(mode, "note", session=session, detail="correction waiver failed: %s" % e)
     try:
-        if mode in ("stop", "pretool") and tp and task_form_no_table(read_entries(tp)):
+        if mode in ("stop", "pretool") and tp and task_report_no_rob_item(read_entries(tp), text):
             fails = [(c, m) for c, m in fails if c != "EVERY-REPLY-TABLE"]
-            log(mode, "note", session=session, detail="EVERY-REPLY-TABLE waived: the task prompt's REPLY FORM says no table (0.3.65)")
+            log(mode, "note", session=session, detail="EVERY-REPLY-TABLE waived: scheduled task report says NEEDS ROB: none (O7, replaces 0.3.65)")
     except Exception as e:
         log(mode, "note", session=session, detail="task-form waiver failed: %s" % e)
     if not gated:
