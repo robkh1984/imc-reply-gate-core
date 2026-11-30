@@ -502,6 +502,37 @@ def task_report_no_rob_item(entries, text):
     return is_scheduled_turn(entries) and bool(NEEDS_ROB_NONE.search(text or ""))
 
 
+def claude_rows(text):
+    """Row IDs of next-steps table rows whose Owner cell names Claude (6-column header: ID | Issue/Action | Owner)."""
+    out, lines, i = [], (text or "").split("\n"), 0
+    while i < len(lines):
+        if re.match(r"^\s*\|\s*ID\s*\|\s*Issue\s*/\s*Action\s*\|\s*Owner\s*\|", lines[i]):
+            i += 2
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                cells = [c.strip() for c in re.split(r"(?<!\\)\|", lines[i].strip().strip("|"))]
+                if len(cells) >= 3 and re.match(r"^\W*claude\W*$", cells[2], re.I):
+                    out.append(cells[0])
+                i += 1
+        i += 1
+    return out
+
+
+def task_claude_row_fails(entries, text):
+    """O7 OI-0838 (Rob 2026-11-29 09:0x PST, "WHY DID YOU STOP THIS REPLY (vs implementing your action item, then
+    stopping it)???"): the shared task REPLY FORM says Claude's runnable work is done before the report and Claude's
+    blocked work is a BLOCKED: line, so a scheduled task report whose table has a Claude-owned row stopped with its
+    own work undone. Refused at precheck, pretool and Stop in scheduled-trigger turns only."""
+    if not is_scheduled_turn(entries):
+        return []
+    rows = claude_rows(text)
+    if not rows:
+        return []
+    return [("TASK-CLAUDE-ROW", "row(s) %s of this scheduled task report are owned by Claude. The shared task REPLY FORM "
+             "(O7) keeps Claude out of the table: do that work now with tool calls and report the result, or, if a tool "
+             "refused it, write a BLOCKED: line in the plain report naming the call and its error, then drop the row."
+             % ", ".join(rows))]
+
+
 def is_scheduled_turn(entries):
     """True when the newest real user prompt (not a tool result, sidechain, hook feedback, compaction summary) is a
     scheduled-trigger firing."""
@@ -1734,6 +1765,11 @@ def main():
             log(mode, "note", session=session, detail="EVERY-REPLY-TABLE waived: CORRECTION-only reply after Stop-hook feedback this turn (0.3.12)")
     except Exception as e:
         log(mode, "note", session=session, detail="correction waiver failed: %s" % e)
+    try:
+        if mode in ("stop", "pretool") and tp:
+            fails += task_claude_row_fails(read_entries(tp), rawtext)
+    except Exception as e:
+        log(mode, "note", session=session, detail="task-claude-row check failed: %s" % e)
     try:
         if mode in ("stop", "pretool") and tp and task_report_no_rob_item(read_entries(tp), text):
             fails = [(c, m) for c, m in fails if c != "EVERY-REPLY-TABLE"]

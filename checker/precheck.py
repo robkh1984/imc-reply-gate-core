@@ -137,6 +137,11 @@ def main(argv):
     rawtext = text
     text = _sixcol.to_internal(rawtext)
     fails = re.findall(r"^FAIL  \[([^\]]+)\] (.*)$", p.stdout, re.M) + gate._gap_fails(text)
+    try:  # O7 OI-0838: a scheduled task report keeps Claude rows out of its table
+        if _tr0 and hasattr(gate, "task_claude_row_fails"):
+            fails += gate.task_claude_row_fails(gate.read_entries(_tr0), rawtext)
+    except Exception:
+        pass
     if hasattr(gate, "table_row_fails"):  # 0.4.11: the Stop hook's own list (OI-0805)
         fails += gate.table_row_fails(text)
     else:

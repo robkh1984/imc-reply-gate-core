@@ -3471,7 +3471,8 @@ def check_con_format(text):
         fail("CON-FORMAT",
              "R287 (Rob 2026-10-15 10:04 PDT): each Cons cell is 'Con: ...' then '<br>• Risk: ...' then "
              "'<br>• Mitigation: ...', its first %d words joined by non-breaking spaces so the column is "
-             "not squeezed. Failing: %s" % (_CON_NBSP_WORDS, " | ".join(bad)))
+             "not squeezed. 'Con:' itself is not one of them: Con:&nbsp;w1&nbsp;w2&nbsp;w3&nbsp;w4&nbsp;w5&nbsp;w6 rest "
+             "(O7: a 2026-11-29 22:30 PST memory-check draft joined Con: plus 5). Failing: %s" % (_CON_NBSP_WORDS, " | ".join(bad)))
 
 
 def check_cell_width(text):
