@@ -27,6 +27,10 @@ plain = run("IMC_GATE_ALL Read-only check. Report the counts.")
 sched_none = run("IMC_GATE_ALL Read-only check. REPLY FORM: shared form.", NONE, scheduled=True)
 old_form_sched = run("IMC_GATE_ALL Read-only check. REPLY FORM: no table, no question mark.", scheduled=True)
 sched_item = run("IMC_GATE_ALL Read-only check. REPLY FORM: shared form.", ITEM, scheduled=True)
+WEEK0 = REPLY + "\nNEEDS ROB, WEEK OF 2026-11-29: 0 items"
+WEEKN = REPLY + "\nNEEDS ROB, WEEK OF 2026-11-29: 2 items"
+sched_week0 = run("IMC_GATE_ALL Read-only check. REPLY FORM: shared form.", WEEK0, scheduled=True)
+sched_weekn = run("IMC_GATE_ALL Read-only check. REPLY FORM: shared form.", WEEKN, scheduled=True)
 chat_none = run("IMC_GATE_ALL Read-only check. Report the counts.", NONE)
 chk("O7 OI-0834 old 'REPLY FORM: no table' prompt no longer waives -> EVERY-REPLY-TABLE present", "EVERY-REPLY-TABLE" in old_form)
 chk("O7 OI-0834 old 'REPLY FORM: no table' prompt in a scheduled-trigger turn -> EVERY-REPLY-TABLE present", "EVERY-REPLY-TABLE" in old_form_sched)
@@ -34,5 +38,7 @@ chk("CONTROL prompt without the form -> EVERY-REPLY-TABLE present", "EVERY-REPLY
 chk("O7 scheduled task report with NEEDS ROB: none -> EVERY-REPLY-TABLE absent", "EVERY-REPLY-TABLE" not in sched_none)
 chk("O7 scheduled task report naming an item for Rob, no table -> EVERY-REPLY-TABLE present", "EVERY-REPLY-TABLE" in sched_item)
 chk("O7 non-scheduled reply with NEEDS ROB: none -> EVERY-REPLY-TABLE present", "EVERY-REPLY-TABLE" in chat_none)
+chk("O7 2 TRIAGE digest form 'NEEDS ROB, WEEK OF <date>: 0 items' -> EVERY-REPLY-TABLE absent", "EVERY-REPLY-TABLE" not in sched_week0)
+chk("O7 2 TRIAGE digest form with 2 items and no table -> EVERY-REPLY-TABLE present", "EVERY-REPLY-TABLE" in sched_weekn)
 chk("MEASURED-LABEL absent for an unquoted python3 command with a path", "MEASURED-LABEL" not in sched_none)
 print("TASKFORM SELFTEST OK" if not bad else "TASKFORM SELFTEST BAD %d" % bad); sys.exit(1 if bad else 0)

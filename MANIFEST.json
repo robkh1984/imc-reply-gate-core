@@ -1,7 +1,7 @@
 {
  "files": {
   ".claude-plugin/plugin.json": "4a14b857d1b7fe4afd535646ab9717d9ec8ee1570483c84e1c3d67bad7c4626f",
-  "CORE-RELEASE.txt": "01c3740ddf361159db19d37c9f116e6b44f2b15dd0b95f6c9dddd111c1138513",
+  "CORE-RELEASE.txt": "c85043b0598819aad2c86f49ea52975c37a03c5871ad137c14b900ff35b65197",
   "checker/.jargon-terms.tsv": "5ba32fb081a60d0d79e827317671edb202a677686004a42f7a262638af3cc412",
   "checker/.sent-mismatch-ack.tsv": "7ed8ce5da018d042da79c056598dd2b9477f59beb1ec171814540c1bf24dd6ee",
   "checker/acronym_check.py": "a6886d54e0ada7f2c1b7e0cd81f1db83b4a96d948b3741ed1297ed646b708184",
@@ -117,7 +117,7 @@
   "checker/tablefinal_selftest.py": "bdfc3c0a57bf3012a395ddc8e2f4f8ee20e8265c0f27f13d9599103b7ccc2f6d",
   "checker/tablelost_selftest.py": "1a4aa1cc3520194a463d9722d313ab7a2570ee0c1c4fb6a77f9b6cfdfe66ee05",
   "checker/tabletwice_selftest.py": "0a70dfc7c3e82df6a3e3e164a5041a9f6bdd5f8e7a4efa4613c00af3b0f822d6",
-  "checker/taskform_selftest.py": "df674118d6ce85b2979fbe02ee4c6076290fc238382ee8975dacc6fdc1979899",
+  "checker/taskform_selftest.py": "54290103d216dd76a6a78935e94948ea5954961697beed46ea1cba93845404ad",
   "checker/titles.tsv": "7b4044f2be6be6e232964139f939a5bcabab06e754368ed7c50c712fa0c5f88d",
   "checker/transcript_util.py": "fa5c6a2335ca433c6c4b4a08f27136282fa1abd98ea75ce86ee84e37c6022563",
   "checker/turnkey_selftest.py": "438da570e8ed36cd351dee4b962a4680b53654b1a9aadfd815e6874dc0a62c21",
@@ -125,7 +125,7 @@
   "hooks/agentguard.py": "827e4ace54049f80041dda02d9c6991b88a0068f75a7dd7b0fc0f8e1228d60b8",
   "hooks/approvalledger.py": "6ab384d2f80cbced14544d6d58056d2f7a350f465f0ece49fe14b01b1926478e",
   "hooks/editlogguard.py": "9063252afcd532ec10f6f06efdc3a5b3b763de0f8ec71ad5eabf5ea305279c44",
-  "hooks/gate.py": "b63201e77684f33ded68e3ece4fa69af2a7e9f5ec1d516f2191433209f5243cc",
+  "hooks/gate.py": "3610c96797cb12638fc30c6aaba62baa67eb2eeac70d0be7f290ed58f8d32e43",
   "hooks/guardguard.py": "0360b2a9b4b2827d7155421677436de2892e75b89f57d6dd1bc0ab2166391458",
   "hooks/intakeguard.py": "45175977a622f0eebfdc6637c4fb86f7c8e971ba7cecbc68ac78bb1a34b1d2dc",
   "hooks/ledger.py": "3d4c22fb306733c8d00c7f0a56af4321095826b2c2e5c11c2b9709c2e1cbd9fb",
@@ -134,6 +134,6 @@
   "hooks/reviewer-rubric.txt": "d4f55fd0e301977d65de457ba6adae76e6c82b1649745a0512a211f40ef8cbf8",
   "hooks/reviewpanel.py": "d330db1faa5d2355c2fa66fc863d21387142904966cac979913978be143548cc"
  },
- "serial": 33,
- "version": "0.4.31"
+ "serial": 34,
+ "version": "0.4.32"
 }

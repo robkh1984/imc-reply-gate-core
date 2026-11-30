@@ -489,7 +489,8 @@ def turn_has_hook_feedback(entries):
                for e in entries[start:])
 
 
-NEEDS_ROB_NONE = re.compile(r"^[\W_]*NEEDS ROB:\s*none\b[\s.]*$", re.I | re.M)
+# serial 34: also the 2 TRIAGE SKILL.md digest form "NEEDS ROB, WEEK OF <date>: 0 items".
+NEEDS_ROB_NONE = re.compile(r"^[\W_]*NEEDS ROB(?:, WEEK OF [^:\n]{1,40})?:\s*(?:none|0 items)\b[\s.]*$", re.I | re.M)
 
 
 def task_report_no_rob_item(entries, text):
