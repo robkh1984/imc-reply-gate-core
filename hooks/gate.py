@@ -883,7 +883,13 @@ def _ledger_line(n):
     return None
 
 
-def _claude_blocker_ok(cell, owners):
+def _owner_norm(cell):
+    """Serial 41: lower-case letters only, after dropping markup, links, tags and zero-width characters."""
+    t = re.sub(r"<[^>]+>|\]\([^)]*\)|[\u200b-\u200f\u2060\ufeff]", "", cell)
+    return re.sub(r"[^a-z]", "", t.lower())
+
+
+def _claude_blocker_ok(cell, owners, recs=None):
     """Serial 40 (O8 OI-0865, reviewer CONFIDENCE 5/10 on serial 39): a Claude row's BLOCKED: reason passes only when it
     (a) names 'row N' and row N of the same table is owned by Rob, or (b) cites 'evidence.log L<n>' and that hook-written
     line shows a failed call (rc 1+, REFUSED, denied, timed out, error, NOTHING WAS SENT). Words alone - 'missing',
@@ -893,8 +899,9 @@ def _claude_blocker_ok(cell, owners):
         return False
     reason = m.group(1).split("|")[0]
     for rn in re.findall(r"\brow\s+(\d+)\b", reason, re.I):
-        o = owners.get(rn, "")
-        if re.search(r"\brob\b", o, re.I) and not re.search(r"\bclaude\b", o, re.I):
+        o = _owner_norm(owners.get(rn, ""))
+        # serial 41: the Rob row it waits on must be a decision for Rob (opens DECISION:), not any Rob-owned row
+        if "rob" in o and "claude" not in o and re.match(r"^\s*\**\s*DECISION\s*:", (recs or {}).get(rn, ""), re.I):
             return True
     for ln in re.findall(r"evidence\.log\s+L(\d+)", reason):
         t = _ledger_line(ln)
@@ -913,10 +920,33 @@ def claude_row_runnable_fails(text):
     out = []
     rows = [_cells(r) for r in numbered_rows(text)]
     owners = {c[0].strip("* ").strip(): c[3] for c in rows if len(c) >= 6}
-    for c in rows:
-        if len(c) < 6 or not re.search(r"\bclaude\b", re.sub(r"[*_`]", "", c[3]), re.I):
+    recs = {c[0].strip("* ").strip(): c[4] for c in rows if len(c) >= 6}
+    # Serial 41 (O8 OI-0865 second review, CONFIDENCE 6/10): rows with a non-numeric ID were never read, and an Owner
+    # cell that names neither Rob nor Claude ('Assistant', 'Cl aude', zero-width tricks) escaped the check.
+    in_tbl = False
+    for ln in text.split("\n"):
+        st = ln.strip()
+        if NEXT_STEPS_HEADER.match(st):
+            in_tbl = True
             continue
-        if any("BLOCKED:" in cell and _claude_blocker_ok(cell, owners) for cell in c[1:]):
+        if in_tbl and st.startswith("|"):
+            cc = _cells(st)
+            if cc and not all(re.match(r"^:?-{3,}:?$", x) for x in cc if x) and not re.match(r"^\**\s*\d+\s*\**$", cc[0]):
+                out.append(("ROW-ID", "a next-steps row has the ID '%s'; rows are numbered 1, 2, 3 so every row check reads them" % cc[0][:30]))
+            continue
+        in_tbl = False
+    for c in rows:
+        if len(c) < 6:
+            continue
+        own = _owner_norm(c[3])
+        if "claude" not in own and "rob" not in own:
+            out.append(("ROW-OWNER", "row %s's Owner '%s' names neither Rob nor Claude; the Owner is Rob or Claude so the stop and "
+                        "decision checks can read the row" % (c[0], c[3][:40])))
+            continue
+        if "claude" not in own:
+            continue
+        # only the Issue/Action and Recommendation cells can carry the blocker (serial 41: not Pros or Cons)
+        if any("BLOCKED:" in cell and _claude_blocker_ok(cell, owners, recs) for cell in (c[1], c[2], c[4])):
             continue
         out.append(("CLAUDE-ROW-RUNNABLE", "row %s is owned by Claude ('%s'), so the work is runnable now and the reply stops with it undone. "
                     "Run it and report the result, or write BLOCKED: naming a Rob-owned row of this table ('row N') or citing the "

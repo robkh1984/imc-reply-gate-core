@@ -44,6 +44,12 @@ CASES += [
     ("reviewer gap: Recommendation 'None' with the work in Issue", one("1", "Close OI-0864 after the run. BLOCKS: none", "Claude", "None"), True),
     ("reviewer gap: 'waiting on row 2' where row 2 is Claude's", HDR + line("1", "A. BLOCKS: none", "Claude", REC + "BLOCKED: waiting on row 2.") + line("2", "B. BLOCKS: none", "Claude", REC + "BLOCKED: row 1 is Rob's decision."), True),
     ("reviewer gap 12: Rob in the Pros cell", one("1", "Close OI-0864. BLOCKS: none", "Claude", REC + "BLOCKED: the report file is missing until the run writes it.", pros="Removes the daily Rob row"), True),
+    ("v40 review gap 3: waits on a Rob row that is not a DECISION", HDR + line("1", "A. BLOCKS: none", "Claude", REC + "BLOCKED: row 2 is Rob's decision.") + line("2", "Review the doc. BLOCKS: none", "Rob", "Read it (evidence.log L1)."), True),
+    ("v40 review gap 4: BLOCKED: only in the Pros cell", one("1", "Close OI-0864. BLOCKS: none", "Claude", REC, pros="BLOCKED: update_trigger failed (evidence.log L2)."), True),
+    ("v40 review gap 5: Owner 'Assistant'", one("1", "Close OI-0864. BLOCKS: none", "Assistant", REC), True),
+    ("v40 review gap 5: Owner 'Cl aude'", one("1", "Close OI-0864. BLOCKS: none", "Cl aude", REC), True),
+    ("v40 review gap 5: Owner with a zero-width space", one("1", "Close OI-0864. BLOCKS: none", "Cl\u200baude", REC), True),
+    ("v40 review gap 7: non-numeric ID", one("A", "Close OI-0864. BLOCKS: none", "Claude", REC), True),
     ("real: cites a failed update_trigger line", one("1", "Update the prompt. BLOCKS: none", "Claude", REC + "BLOCKED: update_trigger returned needs_device_approval (evidence.log L2)."), False),
     ("real: cites a Traceback line", one("1", "Fix x.py. BLOCKS: none", "Claude", REC + "BLOCKED: x.py raised (evidence.log L3)."), False),
     ("real: named-ID Claude row behind a Rob-owned row", HDR + line("1 (Move)", "Move files. BLOCKS: row 2", "Rob", "DECISION: known 5 (evidence.log L1). Recommended: (a) (evidence.log L1).") + line("2 (Ceiling)", "Lower the ceiling. BLOCKS: none", "Claude", REC + "BLOCKED: row 1 is Rob's decision (yes or no to the move)."), False),
@@ -51,7 +57,7 @@ CASES += [
 ]
 fails = 0
 for name, text, want in CASES:
-    got = any(f[0] == "CLAUDE-ROW-RUNNABLE" for f in gate.table_row_fails(sixcol.to_internal(text)))
+    got = any(f[0] in ("CLAUDE-ROW-RUNNABLE", "ROW-ID", "ROW-OWNER") for f in gate.table_row_fails(sixcol.to_internal(text)))
     ok = got == want; fails += not ok
     print(("PASS " if ok else "FAIL ") + name + (" -> refused" if got else " -> passes"))
 os.unlink(fx.name)

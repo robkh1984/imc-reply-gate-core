@@ -1,7 +1,7 @@
 {
  "files": {
   ".claude-plugin/plugin.json": "4a14b857d1b7fe4afd535646ab9717d9ec8ee1570483c84e1c3d67bad7c4626f",
-  "CORE-RELEASE.txt": "475a91b43e3a8ce32727c5d2e89b5f63d58bb9af2c5a6719299bb07c18599b72",
+  "CORE-RELEASE.txt": "136d11fa79458b116a1c82611fda8aacc2756bbf52e0883b358d152144433235",
   "checker/.jargon-terms.tsv": "5ba32fb081a60d0d79e827317671edb202a677686004a42f7a262638af3cc412",
   "checker/.sent-mismatch-ack.tsv": "7ed8ce5da018d042da79c056598dd2b9477f59beb1ec171814540c1bf24dd6ee",
   "checker/acronym_check.py": "a6886d54e0ada7f2c1b7e0cd81f1db83b4a96d948b3741ed1297ed646b708184",
@@ -11,7 +11,7 @@
   "checker/answer_selftest.py": "2a25b467c0008b47fe8ecdb7eafcbac3becfc8f122d376171b5f6ffa5e443839",
   "checker/approvals-ledger.tsv": "bfde09e1125c2050e3aff7bf6427effc1ca26dd69c568ff4ceb40dc9bec26743",
   "checker/checks-registry.txt": "24480817f150647418d8f543db91c1095ed8af8da8747bb2315b1eb4fc2ba6b0",
-  "checker/claudeowned_selftest.py": "c1de2f6b92d2b57c7f5ed8159e3e1ed0ea8231f8b5e549d85c71a0a55534e294",
+  "checker/claudeowned_selftest.py": "e3c1b5cf857a87afcda04c8db22f3464f51bb710ab12f7b1b2411c76d3579f0f",
   "checker/closedinferred_selftest.py": "bd9373d70280794c3c5359cecd3aace68c63442b785c488e539d6d269bbb9e8b",
   "checker/closingcheck.py": "b571fcf5f11bc8c0d4d55184d84dc1e381b1df7f86e65cd935cb563e58d83c12",
   "checker/closingunstamped_selftest.py": "cd0bd1b56c3865d7b23c3bafb76c601cfe242935a9a253a9bd4f7b5cd32e3586",
@@ -127,7 +127,7 @@
   "hooks/agentguard.py": "827e4ace54049f80041dda02d9c6991b88a0068f75a7dd7b0fc0f8e1228d60b8",
   "hooks/approvalledger.py": "6ab384d2f80cbced14544d6d58056d2f7a350f465f0ece49fe14b01b1926478e",
   "hooks/editlogguard.py": "9063252afcd532ec10f6f06efdc3a5b3b763de0f8ec71ad5eabf5ea305279c44",
-  "hooks/gate.py": "aa4408cdc7c530f26861506350fcafcfbbe058446fa7ac3a5e39f97e5f261f76",
+  "hooks/gate.py": "039f50d02aff68f87322c148d2b545d2a1abea741fc9be5fc0bfe2f1ab8ff445",
   "hooks/guardguard.py": "0360b2a9b4b2827d7155421677436de2892e75b89f57d6dd1bc0ab2166391458",
   "hooks/intakeguard.py": "45175977a622f0eebfdc6637c4fb86f7c8e971ba7cecbc68ac78bb1a34b1d2dc",
   "hooks/ledger.py": "3d4c22fb306733c8d00c7f0a56af4321095826b2c2e5c11c2b9709c2e1cbd9fb",
@@ -136,8 +136,8 @@
   "hooks/reviewer-rubric.txt": "d4f55fd0e301977d65de457ba6adae76e6c82b1649745a0512a211f40ef8cbf8",
   "hooks/reviewpanel.py": "d330db1faa5d2355c2fa66fc863d21387142904966cac979913978be143548cc",
   "checker/hollowblocked_selftest.py": "b231f0492e3462407940881720809e1d63e41d6dd125710575fdec5a9a4c90fc",
-  "checker/stoprow_selftest.py": "477cd7791554b9b4ac7897c44917413ad2be8f244f3e79f1848af783989a99e2"
+  "checker/stoprow_selftest.py": "47ef9df36f0ef4e3760f97b171bd6711c843233e52ef0f988009cff641be2ecc"
  },
- "serial": 40,
- "version": "0.4.38"
+ "serial": 41,
+ "version": "0.4.39"
 }
