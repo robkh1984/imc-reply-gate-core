@@ -7,8 +7,11 @@ import ledgerreview as lr
 REAL = ("FINDINGS: 1\n\n1. \"BLOCKED: the fire call failed (evidence.log L23).\" L23 is a git push that returned 403, not a fire call.\n\n"
         "RECOMMENDATION-CHECK: NOT SUPPORTED. Row 1 cites L23, a failed git push.\n\nVERIFIED: evidence.log L23.")
 def esc(s): return s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
+d = tempfile.mkdtemp(prefix="recordbind-")
+DRAFT = os.path.join(d, "draft.md"); open(DRAFT, "w").write("draft v1\n")
+EDITED = os.path.join(d, "edited.md"); open(EDITED, "w").write("draft v2, edited after review\n")
 fx = tempfile.NamedTemporaryFile("w", suffix=".log", delete=False)
-fx.write("1\t2026-12-02 14:40:14 PST\tAgent\tid=toolu_x\tin=000000000000\tcmd=model=sonnet\tout=" + esc(REAL) + "\tmac=0123456789abcdef\n")
+fx.write("1\t2026-12-02 14:40:14 PST\tAgent\tid=toolu_x\tin=000000000000\tcmd=model=sonnet prompt=Work in %s. The report file is draft.md there.\tout=" % d + esc(REAL) + "\tmac=0123456789abcdef\n")
 fx.write("2\t2026-12-02 14:41:00 PST\tBash\tid=toolu_y\tin=000000000000\tcmd=command=cat\tout=" + esc("FINDINGS: 0\n\nRECOMMENDATION-CHECK: SUPPORTED") + "\tmac=0123456789abcdef\n")
 fx.close()
 CASES = [
@@ -19,11 +22,19 @@ CASES = [
     ("text that only a Bash output printed is refused", "FINDINGS: 0\n\nRECOMMENDATION-CHECK: SUPPORTED", fx.name, False),
     ("no evidence.log is refused", REAL, "/nonexistent/evidence.log", False),
 ]
+DCASES = [
+    ("serial 43: verdict recorded against the draft the brief named", DRAFT, True),
+    ("serial 43: the same verdict recorded against an edited draft is refused", EDITED, False),
+]
 bad = 0
 for name, res, lp, want in CASES:
     ok, why = lr.bind_ok(res, lp, verify=False)
     good = ok == want; bad += not good
     print(("PASS " if good else "FAIL ") + name + " -> " + ("accepted" if ok else "refused: " + why[:70]))
+for name, dr, want in DCASES:
+    ok, why = lr.bind_ok(REAL, fx.name, verify=False, draft=dr)
+    good = ok == want; bad += not good
+    print(("PASS " if good else "FAIL ") + name + " -> " + ("accepted" if ok else "refused: " + why[:70]))
 os.unlink(fx.name)
-print("recordbind_selftest: %d of %d pass" % (len(CASES) - bad, len(CASES)))
+print("recordbind_selftest: %d of %d pass" % (len(CASES) + len(DCASES) - bad, len(CASES) + len(DCASES)))
 sys.exit(1 if bad else 0)

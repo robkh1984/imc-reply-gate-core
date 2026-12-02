@@ -1,7 +1,7 @@
 {
  "files": {
   ".claude-plugin/plugin.json": "4a14b857d1b7fe4afd535646ab9717d9ec8ee1570483c84e1c3d67bad7c4626f",
-  "CORE-RELEASE.txt": "e6ca45847f1dfa6df71306109d76ee816bada57307a1a5dc72a78452e408a311",
+  "CORE-RELEASE.txt": "69a0a3569718fbdb1089f1cf74e411c0d87de257cd7939b209f8b6a5be1bb1b8",
   "checker/.jargon-terms.tsv": "5ba32fb081a60d0d79e827317671edb202a677686004a42f7a262638af3cc412",
   "checker/.sent-mismatch-ack.tsv": "7ed8ce5da018d042da79c056598dd2b9477f59beb1ec171814540c1bf24dd6ee",
   "checker/acronym_check.py": "a6886d54e0ada7f2c1b7e0cd81f1db83b4a96d948b3741ed1297ed646b708184",
@@ -84,7 +84,7 @@
   "checker/fixtures_oi0808/help.md.review": "b03749580e32c2a645e4d855e9a8a540b0db1f1ba0b9eb703269fd3b0995c2cc",
   "checker/fixtures_oi0808/help.md.reviewed": "ec1e03451ac264eb1a503ca0ab3e5d43e1c1496ab4409f757659794db86d39f7",
   "checker/gate_state_selftest.py": "1ea3c3a51e17e4e3d8a5011994009026f90b74d1687d9407c8c85fe28786d960",
-  "checker/ledgerreview.py": "ac203117768992cc7eb22bbac4335ce2db8c733f45b88085ff5195c1b04e7e03",
+  "checker/ledgerreview.py": "60fa25fc9ef0ba2a8ff1a356c64b520f9ce685c1d75eba8055a44f22c0220cc3",
   "checker/lengthcheck.py": "d570d27afee583f67c5d134ac00c6cbf3b7efec8e59ca509c89e203e417ad8f5",
   "checker/lengthcheck_selftest.py": "7274d66d13b2e9a2de708fad09c78a1e65a4dfab264b8a6f4adbbf563ca32d14",
   "checker/livereadcheck.py": "c12064785a39669490845a188808ea5e08b5ea65153c02267072cf612aa4a0df",
@@ -137,8 +137,8 @@
   "hooks/reviewpanel.py": "d330db1faa5d2355c2fa66fc863d21387142904966cac979913978be143548cc",
   "checker/hollowblocked_selftest.py": "b231f0492e3462407940881720809e1d63e41d6dd125710575fdec5a9a4c90fc",
   "checker/stoprow_selftest.py": "47ef9df36f0ef4e3760f97b171bd6711c843233e52ef0f988009cff641be2ecc",
-  "checker/recordbind_selftest.py": "2a0202de02e578f6e5d3e1553640f631fc639a9544149f492821b5dbb746de3d"
+  "checker/recordbind_selftest.py": "cadbc16506f78f50a84635a1d15a5a4858531a1757d6f12601ca77e85fd91d6b"
  },
- "serial": 42,
- "version": "0.4.40"
+ "serial": 43,
+ "version": "0.4.41"
 }

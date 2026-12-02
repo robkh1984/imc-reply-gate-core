@@ -86,7 +86,29 @@ def _norm(t):
     return re.sub(r"\s+", " ", t).strip()
 
 
-def bind_ok(res, lp, verify=True):
+def _reviewed_copy_ok(cmd, draft):
+    """Serial 43: the matched reviewer call must have been pointed at a file whose bytes equal the draft being
+    recorded, so a real verdict on draft v1 cannot be recorded against an edited draft v2."""
+    if not draft:
+        return True
+    try:
+        want = open(draft, "rb").read()
+    except Exception:
+        return False
+    cmd = cmd.replace("\\n", "\n")
+    names = set(re.findall(r"[\w.+-]+\.md\b", cmd))
+    dirs = set(d.rstrip("/.,;:)") for d in re.findall(r"(/[\w./+-]+)", cmd))
+    cands = set(d for d in dirs if d.endswith(".md")) | {os.path.join(d, n) for d in dirs for n in names}
+    for c in cands:
+        try:
+            if os.path.isfile(c) and open(c, "rb").read() == want:
+                return True
+        except Exception:
+            pass
+    return False
+
+
+def bind_ok(res, lp, verify=True, draft=None):
     """Serial 42 (O8 OI-0865 close-out review, CONFIDENCE 8/10: 'whether that session could write a SUPPORTED record
     by hand'): a reviewer answer is recorded only when its opening text appears in the output of an Agent or
     SendMessage call that the evidence hook wrote to this session's evidence.log, so a session cannot record a verdict
@@ -116,6 +138,10 @@ def bind_ok(res, lp, verify=True):
             seen = re.search(r"RECOMMENDATION-CHECK:\s*(NOT SUPPORTED|SUPPORTED)", out)
             if seen and want and seen.group(1) != want.group(1):
                 return False, "evidence.log line %d shows the reviewer's verdict %s, not %s" % (i, seen.group(1), want.group(1))
+            cmd = f[5][4:] if f[5].startswith("cmd=") else f[5]
+            if not _reviewed_copy_ok(cmd, draft):
+                return False, ("evidence.log line %d is the reviewer's answer, but the file its brief named does not match %s "
+                               "byte for byte: the draft changed after review, so review the current draft" % (i, draft))
             return True, "matched evidence.log line %d" % i
     return False, "no Agent or SendMessage output in evidence.log opens with this answer's text ('%s'); record the reviewer's output verbatim" % head[:80]
 
@@ -139,7 +165,7 @@ if __name__ == "__main__":
             _lp = _sc.evidence_log_path()
         except Exception:
             _lp = None
-        _ok, _why = bind_ok(res, _lp)
+        _ok, _why = bind_ok(res, _lp, draft=draft)
         if not _ok:
             print("RECORD REFUSED: %s" % _why); sys.exit(2)
         import hashlib
