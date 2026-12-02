@@ -10,12 +10,15 @@ import sixcol
 LOG = os.path.join(HERE, "fixtures_o2", "ledgerroot", "fx-o2", "evidence.log")
 H = "| ID | Issue/Action | Owner | Recommendation | Pros | Cons with Risks and Mitigations |\n|---|---|---|---|---|---|\n"
 CON = "Con:&nbsp;x<br>• Risk: y<br>• Mitigation: z"
-def row(owner, rec):
-    return H + "| 1 | Whether to apply the staged edit. BLOCKS: none. | %s | %s | p | %s |\n" % (owner, rec, CON)
+def row(owner, rec, rid="1"):
+    return H + "| %s | Whether to apply the staged edit. BLOCKS: none. | %s | %s | p | %s |\n" % (rid, owner, rec, CON)
 GOOD = ("DECISION: known: the edit applies cleanly on a copy (evidence.log L3). Unknown whether it improves the row, "
         "because no scorer for row quality exists. Choices: (a) apply it, (b) leave the row as it is. "
         "Recommended: (a), because the copy run shows it changes only the target text (evidence.log L3).")
 OPTIONS_ONLY = GOOD.split(" Recommended:")[0]
+CAP_KNOWN = ("DECISION: known: the Mac created 412 files in the last 7 days and 1,180 are on disk (evidence.log L3). "
+             "Unknown which cap the folder will need, because future creation is not measured. "
+             "Choices: (a) cap 1,260 files, (b) cap 1,500 files.")
 cases = [
     ("PASS control: known with cite, unknown because, choices, no lean", row("Rob", GOOD), set()),
     ("OI-0822 shape: DECISION with unknown-because only (no known, no choices)",
@@ -39,6 +42,25 @@ cases = [
     ("O7 OI-0842 Rob row with Recommendation None", row("Rob", "None"), {"ROB-NOOP-ROW"}),
     ("O7 OI-0842 Rob row with Recommendation No change", row("Rob", "No change."), {"ROB-NOOP-ROW"}),
     ("O7 OI-0842 CONTROL Claude row with Recommendation None passes", row("Claude", "None"), set()),
+    # O8 (OI-0856): Rob's ID format '1 (name)' was skipped by new_table_rows, so these rows escaped every check.
+    ("O8 OI-0856 named-ID decision row with no known line", row("Rob", "DECISION: apply or leave; unknown which is "
+     "better because nothing measures quality. Choices: (a) apply, (b) leave. No recommendation: it rests on your "
+     "intent, which no run can measure.", rid="1 (Staged edit)"), {"DECISION-ROW"}),
+    ("O8 OI-0856 CONTROL named-ID GOOD decision row passes", row("Rob", GOOD, rid="2 (Staged edit)"), set()),
+    ("O8 OI-0856 named-ID Rob action with no cited run", row("Rob", "Approve the staged edit.", rid="3 (Edit)"), {"REC-NO-EVIDENCE"}),
+    # O8 (OI-0853, Rob 2026-11-30 'This is not a recommendation'): measured figures mean the choices can be tested.
+    ("O8 OI-0853 measured counts with 'No recommendation: the figure is your choice'",
+     row("Rob", CAP_KNOWN + " No recommendation: the figure is your choice to make.", rid="1 (Laptop file-count cap)"),
+     {"DECISION-NO-RECO"}),
+    ("O8 OI-0853 CONTROL numbers only in the choices, reason is intent: passes",
+     row("Rob", OPTIONS_ONLY.replace("(a) apply it, (b) leave the row as it is", "(a) cap 1,260 files, (b) cap 1,500 files")
+         + " No recommendation: both caps rest on how much clutter you accept, which no run can measure."), set()),
+    ("O8 OI-0853 CONTROL measured counts with a cited Recommended: sentence passes",
+     row("Rob", CAP_KNOWN + " Recommended: (a), because the 7-day backtest keeps the count under it (evidence.log L3).",
+         rid="1 (Laptop file-count cap)"), set()),
+    ("O8 OI-0853 CONTROL measured counts, No recommendation citing the backtest that no choice passes",
+     row("Rob", CAP_KNOWN + " No recommendation: the backtest of both caps fails on the measured week (evidence.log L3)."),
+     set()),
 ]
 bad = 0
 for name, text, want in cases:

@@ -222,7 +222,10 @@ def new_table_rows(text):
             continue
         if in_tbl and s.startswith("|"):
             cells = [c.strip() for c in _split(s)]
-            if cells and re.match(r"^\d+$", cells[0]):
+            # O8 (OI-0856): Rob's ID format is '1 (name)', so a bare-number match skipped every named row and every
+            # sixcol check with it (measured 2026-12-01: rows parsed []). A number, optionally followed by its name in
+            # brackets, is a row.
+            if cells and re.match(r"^\**\s*\d+\s*\**(?:\s*\([^)]*\))?\s*$", cells[0]):
                 out.append((cells[0], cells))
             continue
         in_tbl = False
@@ -235,6 +238,20 @@ def _expand(spec):
         a = int(a)
         nums.extend(range(a, int(b) + 1) if b and int(b) >= a and int(b) - a < 200 else [a])
     return nums
+
+
+_FIG_STRIP = re.compile(r"evidence\.log\s+(?:L\d+(?:\s*(?:,|and|&|-|to)\s*)?)+|\b\d{4}-\d{2}-\d{2}(?:T\S*)?|"
+                        r"\b\d{1,2}:\d{2}(?::\d{2})?\b|\b[A-Za-z]+[-_]?\d+[A-Za-z0-9]*\b|\(\w\)", re.I)
+_FIG_RE = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?\s*(?:%|percent\b)?")
+
+
+def _measured_figures(text):
+    """Numbers in a decision row's KNOWN part (before 'Unknown' or 'Choices:'), ignoring cited line numbers, dates,
+    times, IDs and (a)-style labels. Numbers inside the choices are candidates, not measurements."""
+    text = re.split(r"\bunknown\b|\bchoices?\s*:", text or "", maxsplit=1, flags=re.I)[0]
+    if not re.search(r"\bknown\b", text, re.I):
+        return []
+    return [m.group(0).strip() for m in _FIG_RE.finditer(_FIG_STRIP.sub(" ", text))]
 
 
 def evidence_fails(text, log=None):
@@ -290,6 +307,17 @@ def evidence_fails(text, log=None):
                                 "choice needs the measured basis beside it (Rob 2026-11-28 and 2026-11-29)" % rid))
                 else:
                     cites[rid] = sorted(set(cites.get(rid, [])) | set(_expand(rspec)))
+            elif norec and _measured_figures(rec[:rec.find(norec[0])]) and not _expand(
+                    " ".join(m.group(1) for m in CITE_RE.finditer(norec[0]))):
+                # O8 (OI-0853, Rob 2026-11-30 'This is not a recommendation'; OI-0851): 'No recommendation:' is for a
+                # choice no run can support. When the known facts are measured figures (counts, rates, sizes), each
+                # choice can be backtested on that data, so the row must recommend the one that passes, or cite the
+                # run that shows none does.
+                out.append(("DECISION-NO-RECO", "row %s says 'No recommendation:' but its known facts are measured "
+                            "figures (%s), so each choice can be tested on that data (Rob 2026-11-30, OI-0853): "
+                            "backtest the choices and write 'Recommended: (x) because <result> (evidence.log Ln).', or "
+                            "cite in the 'No recommendation:' sentence the evidence.log line of the run that shows no "
+                            "choice passes" % (rid, ", ".join(_measured_figures(rec[:rec.find(norec[0])])[:3]))))
             elif not norec:
                 out.append(("DECISION-NO-RECO", "row %s gives choices but no recommendation (Rob 2026-11-29: 'These are "
                             "not recommendations. These are options'): add 'Recommended: (x) because <measured basis> "
