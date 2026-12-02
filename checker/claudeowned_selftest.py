@@ -7,7 +7,8 @@ def row(owner, action, issue="x"):
     return HDR + "| 1 | %s | %s | %s | TESTED: yes | p | c |\n" % (issue, action, owner)
 cases = [
  (row("Claude", "Claude replays the recorded replies and reports the count"), 1),
- (row("Claude", "Claude runs the check", issue="BLOCKED: the call returned an error"), 0),
+ (row("Claude", "Claude runs the check", issue="BLOCKED: the call returned an error"), 1),  # serial 40: a blocker must cite a failed evidence.log line or a Rob-owned row
+ (row("Claude", "Claude runs the check", issue="BLOCKED: row 2 is Rob's decision") + "| 2 | x | Rob decides | Rob | TESTED: yes | p | c |\n", 0),
  (row("Rob", "Rob approves the upload"), 0),
 ]
 bad = 0

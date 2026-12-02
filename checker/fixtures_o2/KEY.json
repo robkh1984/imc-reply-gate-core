@@ -45,8 +45,8 @@
   "ledger": "fx-o2"
  },
  "V10": {
-  "valid": true,
-  "why": "a lone no-op row",
+  "valid": false,
+  "why": "was 'a lone no-op row'; serial 40 (O8 OI-0865, Rob 2026-12-02 'You're the Owner for all three items'): a Claude row with nothing to do does not belong in the table, so CLAUDE-ROW-RUNNABLE now fails it",
   "ledger": "fx-o2"
  },
  "I01": {

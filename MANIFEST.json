@@ -1,7 +1,7 @@
 {
  "files": {
   ".claude-plugin/plugin.json": "4a14b857d1b7fe4afd535646ab9717d9ec8ee1570483c84e1c3d67bad7c4626f",
-  "CORE-RELEASE.txt": "d7895e7ac7ba9f567437cc9a6780d80ef3a0cd3cfd12f233a6c146a2e4404be6",
+  "CORE-RELEASE.txt": "475a91b43e3a8ce32727c5d2e89b5f63d58bb9af2c5a6719299bb07c18599b72",
   "checker/.jargon-terms.tsv": "5ba32fb081a60d0d79e827317671edb202a677686004a42f7a262638af3cc412",
   "checker/.sent-mismatch-ack.tsv": "7ed8ce5da018d042da79c056598dd2b9477f59beb1ec171814540c1bf24dd6ee",
   "checker/acronym_check.py": "a6886d54e0ada7f2c1b7e0cd81f1db83b4a96d948b3741ed1297ed646b708184",
@@ -11,7 +11,7 @@
   "checker/answer_selftest.py": "2a25b467c0008b47fe8ecdb7eafcbac3becfc8f122d376171b5f6ffa5e443839",
   "checker/approvals-ledger.tsv": "bfde09e1125c2050e3aff7bf6427effc1ca26dd69c568ff4ceb40dc9bec26743",
   "checker/checks-registry.txt": "24480817f150647418d8f543db91c1095ed8af8da8747bb2315b1eb4fc2ba6b0",
-  "checker/claudeowned_selftest.py": "18cb8548691971ce14b9940a877424cdb9dd7266dae06593fa573c2a0dd5ddcd",
+  "checker/claudeowned_selftest.py": "c1de2f6b92d2b57c7f5ed8159e3e1ed0ea8231f8b5e549d85c71a0a55534e294",
   "checker/closedinferred_selftest.py": "bd9373d70280794c3c5359cecd3aace68c63442b785c488e539d6d269bbb9e8b",
   "checker/closingcheck.py": "b571fcf5f11bc8c0d4d55184d84dc1e381b1df7f86e65cd935cb563e58d83c12",
   "checker/closingunstamped_selftest.py": "cd0bd1b56c3865d7b23c3bafb76c601cfe242935a9a253a9bd4f7b5cd32e3586",
@@ -35,7 +35,7 @@
   "checker/fixtures_o1/KEY.json": "0bf9147f61704ed0b5fe0574f7ee24ffbd14e6ca97c7606199e8865b179e153e",
   "checker/fixtures_o1/evidence.log": "09a069541ef125db31a3570921dc22e4b1d9020b31e68eeaed0e1108f6c25f72",
   "checker/fixtures_o1/ledger-key.txt": "0fb2d6d6d3588af60eab8c1f271bc86db4666479e4d55a93dd6a2ac3a9a4adb9",
-  "checker/fixtures_o2/KEY.json": "da73aa445cdade24e2a4402de6d2437f809af50c703a65df95d68baea052712d",
+  "checker/fixtures_o2/KEY.json": "9d1f81eaff98b4e5c4b0c6fab8e12f5d7a585bb301e31bee08997f7dcff78df5",
   "checker/fixtures_o2/cases/I01.md": "4cf2164f1d8001fb79ed6d279af339e864c6d4bb9f444b14644aa4138fe1dab5",
   "checker/fixtures_o2/cases/I02.md": "11493e58ab857b44831e5d43763874a62dde88962922e9003c095e5367ab4497",
   "checker/fixtures_o2/cases/I03.md": "71b3de97badca5d2312a8968edb4dc95c2f9643962c12f58f2ecbb55f3a6ee45",
@@ -114,7 +114,7 @@
   "checker/sendpath_selftest.py": "31e814b63d1ce0ea2b080df7d5e912b2e23719661bf67d8a6b9339bcf0e02ffe",
   "checker/sixcol.py": "4765f0dc8a5c96a763816250fd2e73f8c637a9350f00f4547a7bbd78ccea2f77",
   "checker/stopjson_selftest.py": "717dfed76e0496f8422c04178a7ef130cbc77ef74a174450ab4ed1c2137c621a",
-  "checker/stopsend_selftest.py": "a3589c12da879f84a12ae013ee9e6f33b75bfbb3dd07121729531e4d7d1266dc",
+  "checker/stopsend_selftest.py": "1db4009e684449c0c27ef2d50c94c16d362834d50360d8e5a4352591c4705e18",
   "checker/tablefinal_selftest.py": "bdfc3c0a57bf3012a395ddc8e2f4f8ee20e8265c0f27f13d9599103b7ccc2f6d",
   "checker/tablelost_selftest.py": "1a4aa1cc3520194a463d9722d313ab7a2570ee0c1c4fb6a77f9b6cfdfe66ee05",
   "checker/tabletwice_selftest.py": "0a70dfc7c3e82df6a3e3e164a5041a9f6bdd5f8e7a4efa4613c00af3b0f822d6",
@@ -127,7 +127,7 @@
   "hooks/agentguard.py": "827e4ace54049f80041dda02d9c6991b88a0068f75a7dd7b0fc0f8e1228d60b8",
   "hooks/approvalledger.py": "6ab384d2f80cbced14544d6d58056d2f7a350f465f0ece49fe14b01b1926478e",
   "hooks/editlogguard.py": "9063252afcd532ec10f6f06efdc3a5b3b763de0f8ec71ad5eabf5ea305279c44",
-  "hooks/gate.py": "649098a3ea6ef75352ccde467d34bcfac3b80d64da8650b9fb040dee782b949d",
+  "hooks/gate.py": "aa4408cdc7c530f26861506350fcafcfbbe058446fa7ac3a5e39f97e5f261f76",
   "hooks/guardguard.py": "0360b2a9b4b2827d7155421677436de2892e75b89f57d6dd1bc0ab2166391458",
   "hooks/intakeguard.py": "45175977a622f0eebfdc6637c4fb86f7c8e971ba7cecbc68ac78bb1a34b1d2dc",
   "hooks/ledger.py": "3d4c22fb306733c8d00c7f0a56af4321095826b2c2e5c11c2b9709c2e1cbd9fb",
@@ -136,8 +136,8 @@
   "hooks/reviewer-rubric.txt": "d4f55fd0e301977d65de457ba6adae76e6c82b1649745a0512a211f40ef8cbf8",
   "hooks/reviewpanel.py": "d330db1faa5d2355c2fa66fc863d21387142904966cac979913978be143548cc",
   "checker/hollowblocked_selftest.py": "b231f0492e3462407940881720809e1d63e41d6dd125710575fdec5a9a4c90fc",
-  "checker/stoprow_selftest.py": "aaa20481adb35477c9a3ca020f87a9fa14d6de937925997d05bde75d10de8d32"
+  "checker/stoprow_selftest.py": "477cd7791554b9b4ac7897c44917413ad2be8f244f3e79f1848af783989a99e2"
  },
- "serial": 39,
- "version": "0.4.37"
+ "serial": 40,
+ "version": "0.4.38"
 }

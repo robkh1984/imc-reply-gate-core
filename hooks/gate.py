@@ -229,7 +229,7 @@ def blocked_ok(line):
     m = BLOCKED_TAG.search(line)
     if not m:
         return False
-    reason = m.group(1)
+    reason = m.group(1).split("|")[0]  # serial 40: the reason ends at its table cell, not the line (reviewer gap 12)
     if SELF_ADMITTED.search(reason) and not FAILED_CALL.search(reason):
         return False
     if FUTURE_WAIT.search(reason) and not FAILED_CALL.search(reason) and not ROB_REASON.search(reason):
@@ -862,24 +862,66 @@ def rec_relevance_fails(text):
     return fails
 
 
+_LEDGER_FAIL = re.compile(r"\brc\s*=\s*[1-9]|\bexit(?:ed)?\s*=?\s*[1-9]|\bREFUSED\b|\bdenied\b|\btimed out\b|not permitted|"
+                          r"needs_device_approval|Traceback|\berror\b|\bFAILED\b|NOTHING WAS SENT", re.I)
+
+
+def _ledger_line(n):
+    """Serial 40: the text of evidence.log line n for this session, or None when no ledger can be read."""
+    try:
+        import sys as _s, os as _o
+        _s.path.insert(0, _o.path.join(_o.path.dirname(_o.path.dirname(_o.path.abspath(__file__))), "checker"))
+        import sixcol as _sc
+        lp = _sc.evidence_log_path()
+        if not lp or not _o.path.isfile(lp):
+            return None
+        for line in open(lp, encoding="utf-8", errors="replace"):
+            if line.split("\t", 1)[0] == str(n):
+                return line
+    except Exception:
+        return None
+    return None
+
+
+def _claude_blocker_ok(cell, owners):
+    """Serial 40 (O8 OI-0865, reviewer CONFIDENCE 5/10 on serial 39): a Claude row's BLOCKED: reason passes only when it
+    (a) names 'row N' and row N of the same table is owned by Rob, or (b) cites 'evidence.log L<n>' and that hook-written
+    line shows a failed call (rc 1+, REFUSED, denied, timed out, error, NOTHING WAS SENT). Words alone - 'missing',
+    'Rob', 'needs', 'fail', 'until' - no longer clear it, because a keyword list was beaten twelve ways in review."""
+    m = BLOCKED_TAG.search(cell)
+    if not m:
+        return False
+    reason = m.group(1).split("|")[0]
+    for rn in re.findall(r"\brow\s+(\d+)\b", reason, re.I):
+        o = owners.get(rn, "")
+        if re.search(r"\brob\b", o, re.I) and not re.search(r"\bclaude\b", o, re.I):
+            return True
+    for ln in re.findall(r"evidence\.log\s+L(\d+)", reason):
+        t = _ledger_line(ln)
+        if t and _LEDGER_FAIL.search(t.split("\tout=", 1)[-1] if "\tout=" in t else t):
+            return True
+    return False
+
+
 def claude_row_runnable_fails(text):
     """0.3.51 CLAUDE-ROW-RUNNABLE (Rob 2026-11-17 8:45 AM PST, 'at what point will you not be stopping'; R7, R26): a next-steps
-    row owned by Claude is work Claude can run now, so ending the reply on it is a stop with runnable work. It passes only when
-    the row names a BLOCKED reason (a failed call or Rob's decision). Rob-owned rows are not read."""
+    row owned by Claude is work Claude can run now, so ending the reply on it is a stop with runnable work.
+    Serial 40 (O8 OI-0865, Rob 2026-12-02 'You're the Owner for all three items'): any Owner cell naming Claude counts
+    ('Claude (me)', '**Claude**', 'Claude and Rob'); the row passes only with a BLOCKED: reason that _claude_blocker_ok
+    accepts - a Rob-owned row of the same table, or a cited evidence.log line showing a failed call. The declared
+    no-op exemption is gone: a Claude row with nothing to do does not belong in the table. Rob-only rows are not read."""
     out = []
-    for r in numbered_rows(text):
-        c = _cells(r)
-        if len(c) < 6 or c[3].strip().lower() != "claude":
+    rows = [_cells(r) for r in numbered_rows(text)]
+    owners = {c[0].strip("* ").strip(): c[3] for c in rows if len(c) >= 6}
+    for c in rows:
+        if len(c) < 6 or not re.search(r"\bclaude\b", re.sub(r"[*_`]", "", c[3]), re.I):
             continue
-        # Serial 39 (O8 OI-0865): the exemption matched the bare word BLOCKED anywhere, so a row titled 'OI-0850
-        # (hollow BLOCKED stop)' passed with no blocker at all (the 10:28 PST stop, 2026-12-02). It now needs a
-        # 'BLOCKED:' reason in a cell that blocked_ok accepts: a failed call or Rob's decision, not a time wait.
-        if any("BLOCKED:" in cell and blocked_ok(cell) for cell in c[1:5]):
+        if any("BLOCKED:" in cell and _claude_blocker_ok(cell, owners) for cell in c[1:]):
             continue
-        if len(c) > 4 and re.match(r"^\s*\**\s*(none|nothing\b|no change|n/?a|-|\u2014)\s*\**\s*\.?\s*$", c[4], re.I):
-            continue  # O2: a declared no-op row is not runnable work
         out.append(("CLAUDE-ROW-RUNNABLE", "row %s is owned by Claude ('%s'), so the work is runnable now and the reply stops with it undone. "
-                    "Run it and report the result, or write BLOCKED: <the failed call or Rob's decision> in the row." % (c[0], c[2][:80])))
+                    "Run it and report the result, or write BLOCKED: naming a Rob-owned row of this table ('row N') or citing the "
+                    "evidence.log line of the call that failed ('evidence.log L12'); a wait for a run, a date or a word like "
+                    "missing is not a blocker." % (c[0], c[2][:80])))
     return out
 
 

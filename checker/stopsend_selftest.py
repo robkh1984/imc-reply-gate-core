@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 GATE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "hooks", "gate.py")
 TBL = ("Status: the shared form is live in all 13 prompts.\n\nOBJECTIVE 1 - Test objective [IN PROGRESS]\n\n"
        "| ID | Issue/Action | Owner | Recommendation | Pros | Cons with Risks and Mitigations |\n|---|---|---|---|---|---|\n"
-       "| 1 | Judge the next run. | Claude | None | The run is the test. | Con:&nbsp;one&nbsp;run&nbsp;may&nbsp;not&nbsp;produce&nbsp;a&nbsp;table.<br>- Risk: none.<br>- Mitigation: rerun. |")
+       "| 1 | Push the core release. | Claude | RECOMMEND: push it once access is granted (evidence.log L13). BLOCKED: the push was denied with error 403 (evidence.log L13). | The push is the release. | Con:&nbsp;one&nbsp;run&nbsp;may&nbsp;not&nbsp;produce&nbsp;a&nbsp;table.<br>- Risk: none.<br>- Mitigation: rerun. |")
 CLOSE = "Sent the table above; nothing else is waiting on you."
 bad = 0
 def chk(name, ok, detail=""):
@@ -19,6 +19,7 @@ def home():
 def env(h):
     e = dict(os.environ, HOME=h, IMC_GATE_ALL="1", IMC_EVERY_REPLY_TABLE="1", IMC_STOP_EXIT2="1")
     for v in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID", "REPLY_GATE_TRANSCRIPT"): e.pop(v, None)
+    e["IMC_EVIDENCE_LOG"] = os.path.join(HERE, "fixtures_o2", "ledgerroot", "fx-o2", "evidence.log")  # serial 40: the Claude row cites a failed call
     e["CLAUDE_CODE_SESSION_ID"] = "stopsend"  # own id with no jsonl: find_transcript() returns None, as in f03b8897
     return e
 def run(h, mode, payload):
