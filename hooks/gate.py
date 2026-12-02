@@ -209,6 +209,21 @@ FAILED_CALL = re.compile(
     r"cannot reach|can't reach|40[134]|500)\b", re.I)  # no bare error/fail: '.gate-failures-last.txt' is a file name
 
 
+# Serial 38 (O8 OI-0865, Rob 2026-12-02 13:40 PST: "YOU DID IT AGAIN!!! FILE THIS AS A BUG. WHY DID YOU STOP?
+# You're the Owner for all three items."): a reason that only waits for time to pass - a future scheduled run, a
+# date, a window of days - is not a blocker. Claude wrote "BLOCKED: the 2026-12-03 report file is missing until the
+# 07:33 PST scheduled run writes it", and REAL_REASON passed it on the bare word "missing". A close test Claude wrote
+# itself can be run now (fire the task, run the control) or rewritten; only a failed call or Rob's decision blocks.
+FUTURE_WAIT = re.compile(
+    r"\buntil\b[^.;|]{0,90}\b(?:scheduled|next|tomorrow|runs?\b|writes?|pass(?:es)?\b|days?|window|"
+    r"\d{1,2}-\d{2}\b|\d{4}-\d{2}-\d{2}|\d{1,2}:\d{2})|"
+    r"\b(?:wait(?:s|ing)?|depends?) (?:for|on) (?:the |a )?(?:next|scheduled|tomorrow|nightly|daily|weekly)\b|"
+    r"\b(?:days?|window) (?:to|must|needs? to|have to) pass\b", re.I)
+ROB_REASON = re.compile(
+    r"\brob\b|your (?:decision|call|ruling|approval|reply|yes|choice|go)|\byours\b|approv\w*|\bruling\b|"
+    r"credential|password|sign[- ]in|physical", re.I)
+
+
 def blocked_ok(line):
     """True when the line carries BLOCKED: with a real reason."""
     m = BLOCKED_TAG.search(line)
@@ -216,6 +231,8 @@ def blocked_ok(line):
         return False
     reason = m.group(1)
     if SELF_ADMITTED.search(reason) and not FAILED_CALL.search(reason):
+        return False
+    if FUTURE_WAIT.search(reason) and not FAILED_CALL.search(reason) and not ROB_REASON.search(reason):
         return False
     return not HOLLOW.match(reason) and bool(REAL_REASON.search(reason))
 
