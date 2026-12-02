@@ -82,6 +82,44 @@ def review(draft, evidence, key=None, model="sonnet", turns=30, timeout=300):
     return out
 
 
+def _norm(t):
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def bind_ok(res, lp, verify=True):
+    """Serial 42 (O8 OI-0865 close-out review, CONFIDENCE 8/10: 'whether that session could write a SUPPORTED record
+    by hand'): a reviewer answer is recorded only when its opening text appears in the output of an Agent or
+    SendMessage call that the evidence hook wrote to this session's evidence.log, so a session cannot record a verdict
+    no reviewer gave. The hook keeps the first 700 characters of every output; the answer's first 150 characters,
+    whitespace collapsed, must match inside one of them, and a verdict visible there must equal the answer's."""
+    if not lp or not os.path.isfile(lp):
+        return False, "no evidence.log for this session (%s), so the answer cannot be matched to a reviewer's output" % (lp or "no session id")
+    bad = set()
+    if verify:
+        try:
+            import importlib.util as _iu
+            lpth = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hooks", "ledger.py")
+            spec = _iu.spec_from_file_location("imc_ledger_lr", lpth); m = _iu.module_from_spec(spec); spec.loader.exec_module(m)
+            bad = {i for i, _r in m.verify(lp)[1]}
+        except Exception as e:
+            return False, "evidence.log could not be verified (%s)" % str(e)[:100]
+    head = _norm(res)[:150]
+    want = re.search(r"RECOMMENDATION-CHECK:\s*(NOT SUPPORTED|SUPPORTED)", res)
+    for i, line in enumerate(open(lp, encoding="utf-8", errors="replace").read().split("\n"), 1):
+        f = line.split("\t")
+        if i in bad or len(f) < 7 or f[2] not in ("Agent", "SendMessage"):
+            continue
+        out = "\t".join(f[6:])
+        out = out[4:] if out.startswith("out=") else out
+        out = re.sub(r"\tmac=[0-9a-f]{16}$", "", out).replace("\\n", "\n").replace("\\t", "\t").replace("\\\\", "\\")
+        if head and head in _norm(out):
+            seen = re.search(r"RECOMMENDATION-CHECK:\s*(NOT SUPPORTED|SUPPORTED)", out)
+            if seen and want and seen.group(1) != want.group(1):
+                return False, "evidence.log line %d shows the reviewer's verdict %s, not %s" % (i, seen.group(1), want.group(1))
+            return True, "matched evidence.log line %d" % i
+    return False, "no Agent or SendMessage output in evidence.log opens with this answer's text ('%s'); record the reviewer's output verbatim" % head[:80]
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a[:1] == ["--print-prompt"]:
@@ -95,6 +133,15 @@ if __name__ == "__main__":
             print("RECORD REFUSED: %s has no 'FINDINGS: <n>' line, so it is not a reviewer's output" % outp); sys.exit(2)
         if not re.search(r"^\s*RECOMMENDATION-CHECK:", res, re.M) or not re.search(r"^\s*VERIFIED:", res, re.M):
             print("RECORD REFUSED: the reviewer output lacks a RECOMMENDATION-CHECK: or a VERIFIED: line; re-brief it with --print-prompt"); sys.exit(2)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        try:
+            import sixcol as _sc
+            _lp = _sc.evidence_log_path()
+        except Exception:
+            _lp = None
+        _ok, _why = bind_ok(res, _lp)
+        if not _ok:
+            print("RECORD REFUSED: %s" % _why); sys.exit(2)
         import hashlib
         t = open(draft, encoding="utf-8", errors="replace").read()
         keep = [l for l in t.split("\n") if not re.match(r"^\s*\*{0,2}PRE-SEND REVIEW\*{0,2}\s*:", l, re.I) and not l.startswith("REPLYGATE")]

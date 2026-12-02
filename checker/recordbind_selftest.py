@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""Serial 42 (O8 OI-0865 close-out): ledgerreview.py --record binds a reviewer answer to an Agent or SendMessage output
+the evidence hook wrote. Controls run bind_ok on a throwaway ledger (verify=False). Exit 0 = all pass."""
+import os, sys, tempfile
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ledgerreview as lr
+REAL = ("FINDINGS: 1\n\n1. \"BLOCKED: the fire call failed (evidence.log L23).\" L23 is a git push that returned 403, not a fire call.\n\n"
+        "RECOMMENDATION-CHECK: NOT SUPPORTED. Row 1 cites L23, a failed git push.\n\nVERIFIED: evidence.log L23.")
+def esc(s): return s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
+fx = tempfile.NamedTemporaryFile("w", suffix=".log", delete=False)
+fx.write("1\t2026-12-02 14:40:14 PST\tAgent\tid=toolu_x\tin=000000000000\tcmd=model=sonnet\tout=" + esc(REAL) + "\tmac=0123456789abcdef\n")
+fx.write("2\t2026-12-02 14:41:00 PST\tBash\tid=toolu_y\tin=000000000000\tcmd=command=cat\tout=" + esc("FINDINGS: 0\n\nRECOMMENDATION-CHECK: SUPPORTED") + "\tmac=0123456789abcdef\n")
+fx.close()
+CASES = [
+    ("verbatim reviewer output is accepted", REAL, fx.name, True),
+    ("whitespace-reflowed copy of the output is accepted", REAL.replace("\n\n", "\n"), fx.name, True),
+    ("hand-written answer no reviewer gave is refused", "FINDINGS: 0\n\nRECOMMENDATION-CHECK: SUPPORTED, every cell passes.\n\nVERIFIED: L1.", fx.name, False),
+    ("reviewer text with the verdict flipped is refused", REAL.replace("NOT SUPPORTED", "SUPPORTED"), fx.name, False),
+    ("text that only a Bash output printed is refused", "FINDINGS: 0\n\nRECOMMENDATION-CHECK: SUPPORTED", fx.name, False),
+    ("no evidence.log is refused", REAL, "/nonexistent/evidence.log", False),
+]
+bad = 0
+for name, res, lp, want in CASES:
+    ok, why = lr.bind_ok(res, lp, verify=False)
+    good = ok == want; bad += not good
+    print(("PASS " if good else "FAIL ") + name + " -> " + ("accepted" if ok else "refused: " + why[:70]))
+os.unlink(fx.name)
+print("recordbind_selftest: %d of %d pass" % (len(CASES) - bad, len(CASES)))
+sys.exit(1 if bad else 0)
