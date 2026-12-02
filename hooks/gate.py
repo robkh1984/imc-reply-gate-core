@@ -871,7 +871,10 @@ def claude_row_runnable_fails(text):
         c = _cells(r)
         if len(c) < 6 or c[3].strip().lower() != "claude":
             continue
-        if re.search(r"\bBLOCKED\b", " ".join(c[1:5])):
+        # Serial 39 (O8 OI-0865): the exemption matched the bare word BLOCKED anywhere, so a row titled 'OI-0850
+        # (hollow BLOCKED stop)' passed with no blocker at all (the 10:28 PST stop, 2026-12-02). It now needs a
+        # 'BLOCKED:' reason in a cell that blocked_ok accepts: a failed call or Rob's decision, not a time wait.
+        if any("BLOCKED:" in cell and blocked_ok(cell) for cell in c[1:5]):
             continue
         if len(c) > 4 and re.match(r"^\s*\**\s*(none|nothing\b|no change|n/?a|-|\u2014)\s*\**\s*\.?\s*$", c[4], re.I):
             continue  # O2: a declared no-op row is not runnable work

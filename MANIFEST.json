@@ -1,7 +1,7 @@
 {
  "files": {
   ".claude-plugin/plugin.json": "4a14b857d1b7fe4afd535646ab9717d9ec8ee1570483c84e1c3d67bad7c4626f",
-  "CORE-RELEASE.txt": "c746175167752e812810cb44980bf32cb1a6b09251af9fdd65f7277bf8bdc57f",
+  "CORE-RELEASE.txt": "d7895e7ac7ba9f567437cc9a6780d80ef3a0cd3cfd12f233a6c146a2e4404be6",
   "checker/.jargon-terms.tsv": "5ba32fb081a60d0d79e827317671edb202a677686004a42f7a262638af3cc412",
   "checker/.sent-mismatch-ack.tsv": "7ed8ce5da018d042da79c056598dd2b9477f59beb1ec171814540c1bf24dd6ee",
   "checker/acronym_check.py": "a6886d54e0ada7f2c1b7e0cd81f1db83b4a96d948b3741ed1297ed646b708184",
@@ -112,7 +112,7 @@
   "checker/scopecheck.py": "648009bd56d4b9d2fe58eb15de4f9c657aa9cb1f3942ae62736849a41393e59f",
   "checker/sendowned.py": "ab23774bbce075863b91012dec9e7d27fe7a949a9808555155f2ac68a7be2664",
   "checker/sendpath_selftest.py": "31e814b63d1ce0ea2b080df7d5e912b2e23719661bf67d8a6b9339bcf0e02ffe",
-  "checker/sixcol.py": "702d0cb6ecfa32b778bc973aae3a53823f0bbf423ce5e9d63536798798836263",
+  "checker/sixcol.py": "4765f0dc8a5c96a763816250fd2e73f8c637a9350f00f4547a7bbd78ccea2f77",
   "checker/stopjson_selftest.py": "717dfed76e0496f8422c04178a7ef130cbc77ef74a174450ab4ed1c2137c621a",
   "checker/stopsend_selftest.py": "a3589c12da879f84a12ae013ee9e6f33b75bfbb3dd07121729531e4d7d1266dc",
   "checker/tablefinal_selftest.py": "bdfc3c0a57bf3012a395ddc8e2f4f8ee20e8265c0f27f13d9599103b7ccc2f6d",
@@ -127,7 +127,7 @@
   "hooks/agentguard.py": "827e4ace54049f80041dda02d9c6991b88a0068f75a7dd7b0fc0f8e1228d60b8",
   "hooks/approvalledger.py": "6ab384d2f80cbced14544d6d58056d2f7a350f465f0ece49fe14b01b1926478e",
   "hooks/editlogguard.py": "9063252afcd532ec10f6f06efdc3a5b3b763de0f8ec71ad5eabf5ea305279c44",
-  "hooks/gate.py": "3e131c5e116a32eb658f6b9b9938544ca3ea55be7bdbabad9fe388ea403d17c6",
+  "hooks/gate.py": "649098a3ea6ef75352ccde467d34bcfac3b80d64da8650b9fb040dee782b949d",
   "hooks/guardguard.py": "0360b2a9b4b2827d7155421677436de2892e75b89f57d6dd1bc0ab2166391458",
   "hooks/intakeguard.py": "45175977a622f0eebfdc6637c4fb86f7c8e971ba7cecbc68ac78bb1a34b1d2dc",
   "hooks/ledger.py": "3d4c22fb306733c8d00c7f0a56af4321095826b2c2e5c11c2b9709c2e1cbd9fb",
@@ -135,8 +135,9 @@
   "hooks/releaselock.py": "8efd2a75bc97837ce962d7cce02c6d19afc61ffb6ea3cc472b2813a2fa1dca24",
   "hooks/reviewer-rubric.txt": "d4f55fd0e301977d65de457ba6adae76e6c82b1649745a0512a211f40ef8cbf8",
   "hooks/reviewpanel.py": "d330db1faa5d2355c2fa66fc863d21387142904966cac979913978be143548cc",
-  "checker/hollowblocked_selftest.py": "b231f0492e3462407940881720809e1d63e41d6dd125710575fdec5a9a4c90fc"
+  "checker/hollowblocked_selftest.py": "b231f0492e3462407940881720809e1d63e41d6dd125710575fdec5a9a4c90fc",
+  "checker/stoprow_selftest.py": "aaa20481adb35477c9a3ca020f87a9fa14d6de937925997d05bde75d10de8d32"
  },
- "serial": 38,
- "version": "0.4.36"
+ "serial": 39,
+ "version": "0.4.37"
 }

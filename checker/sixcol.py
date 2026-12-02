@@ -80,6 +80,12 @@ def to_internal(text):
                 continue
             if len(cells) == 6:
                 cells = cells[:2] + [cells[1]] + cells[2:]
+            # Serial 39 (O8 OI-0865): a named ID '1 (name)' left gate.py's numbered_rows blind to the whole row, so
+            # CLAUDE-ROW-RUNNABLE, CON-FORMAT and every other gate.py row check skipped it (the 10:28 PST stop,
+            # 2026-12-02). The internal row carries the bare number; the name moves to the front of the Issue cells.
+            _m = re.match(r"^(\**\s*)(\d+)(\s*\**)\s*(\([^)]*\))\s*$", cells[0]) if cells else None
+            if _m and len(cells) >= 3:
+                cells = [" %s " % _m.group(2)] + [" %s %s" % (_m.group(4), c.strip()) for c in cells[1:3]] + cells[3:]
             out.append("|" + "|".join(cells) + "|")
             continue
         in_tbl = False
