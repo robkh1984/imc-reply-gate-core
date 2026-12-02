@@ -96,6 +96,12 @@ def _reviewed_copy_ok(cmd, draft):
     except Exception:
         return False
     cmd = cmd.replace("\\n", "\n")
+    # serial 44 (O8 OI-0865 review: an in-place edit of the reviewed file after review passed the byte compare): when the
+    # brief carries DRAFT-SHA256 (ledgerreview.py --print-prompt <draft>), the recorded draft must have exactly that hash.
+    shas = re.findall(r"DRAFT-SHA256:\s*([0-9a-f]{64})", cmd)
+    if shas:
+        import hashlib as _h
+        return _h.sha256(want).hexdigest() in shas
     names = set(re.findall(r"[\w.+-]+\.md\b", cmd))
     dirs = set(d.rstrip("/.,;:)") for d in re.findall(r"(/[\w./+-]+)", cmd))
     cands = set(d for d in dirs if d.endswith(".md")) | {os.path.join(d, n) for d in dirs for n in names}
@@ -149,7 +155,12 @@ def bind_ok(res, lp, verify=True, draft=None):
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a[:1] == ["--print-prompt"]:
-        sys.stdout.write(brief()); sys.exit(0)
+        # serial 44: --print-prompt <draft> ends the brief with the draft's SHA-256, which --record then requires
+        tail = ""
+        if len(a) > 1 and os.path.isfile(a[1]):
+            import hashlib as _h
+            tail = "\n\nDRAFT-SHA256: %s (the exact bytes of %s under review)" % (_h.sha256(open(a[1], "rb").read()).hexdigest(), os.path.basename(a[1]))
+        sys.stdout.write(brief() + tail); sys.exit(0)
     if a[:1] == ["--record"] and len(a) == 3:
         # O2, core serial 24: write <draft>.review from the reviewer's saved output, with the DRAFT and DRAFT-SHA256
         # lines the gate binds the record to (REVIEW-RECORD), so no session hashes or types them by hand.

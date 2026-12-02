@@ -22,6 +22,11 @@ CASES = [
     ("text that only a Bash output printed is refused", "FINDINGS: 0\n\nRECOMMENDATION-CHECK: SUPPORTED", fx.name, False),
     ("no evidence.log is refused", REAL, "/nonexistent/evidence.log", False),
 ]
+import hashlib as _h
+SHA1 = _h.sha256(open(DRAFT, "rb").read()).hexdigest()
+fx2 = tempfile.NamedTemporaryFile("w", suffix=".log", delete=False)
+fx2.write("1\t2026-12-02 14:40:14 PST\tAgent\tid=toolu_z\tin=000000000000\tcmd=model=sonnet prompt=Work in %s. The report file is draft.md there. DRAFT-SHA256: %s\tout=" % (d, SHA1) + esc(REAL) + "\tmac=0123456789abcdef\n")
+fx2.close()
 DCASES = [
     ("serial 43: verdict recorded against the draft the brief named", DRAFT, True),
     ("serial 43: the same verdict recorded against an edited draft is refused", EDITED, False),
@@ -35,6 +40,12 @@ for name, dr, want in DCASES:
     ok, why = lr.bind_ok(REAL, fx.name, verify=False, draft=dr)
     good = ok == want; bad += not good
     print(("PASS " if good else "FAIL ") + name + " -> " + ("accepted" if ok else "refused: " + why[:70]))
+ok, why = lr.bind_ok(REAL, fx2.name, verify=False, draft=DRAFT); good = ok; bad += not good; n_extra = 2
+print(("PASS " if good else "FAIL ") + "serial 44: brief's DRAFT-SHA256 equals the draft -> " + ("accepted" if ok else "refused"))
+open(DRAFT, "w").write("draft v1 edited in place after review\n")
+ok, why = lr.bind_ok(REAL, fx2.name, verify=False, draft=DRAFT); good = not ok; bad += not good
+print(("PASS " if good else "FAIL ") + "serial 44: in-place edit after review is refused -> " + ("accepted" if ok else "refused"))
+os.unlink(fx2.name)
 os.unlink(fx.name)
-print("recordbind_selftest: %d of %d pass" % (len(CASES) + len(DCASES) - bad, len(CASES) + len(DCASES)))
+print("recordbind_selftest: %d of %d pass" % (len(CASES) + len(DCASES) + n_extra - bad, len(CASES) + len(DCASES) + n_extra))
 sys.exit(1 if bad else 0)

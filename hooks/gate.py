@@ -1100,7 +1100,7 @@ PROMPT_REMINDER = (
     "(evidence.log L12), or opens DECISION: saying what is unknown and why. Reviewer flow: copy the draft and this session's "
     "evidence.log into one folder (python3 \"" + os.path.join(os.path.dirname(os.path.abspath(__file__)), "ledger.py") + "\" export "
     "<session id> <folder>), brief the reviewer with the output of python3 \"" + os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "checker", "ledgerreview.py") + "\" "
-    "--print-prompt plus one line naming that folder and the draft, save its answer to a file, then run ledgerreview.py "
+    "--print-prompt <draft> (serial 44: it ends with the DRAFT-SHA256 --record requires) plus one line naming that folder and the draft, save its answer to a file, then run ledgerreview.py "
     "--record <draft> <answer file>. Precheck, in THIS session, is: python3 \"" + os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "checker", "precheck.py") + "\" <draft> "
     "(0.3.71: the absolute path is printed every turn because the plug-in folder can be renamed mid-session, for "
     "example to imc-reply-gate~g2 after an update, and because the SessionStart pointer is skipped at startup; "
