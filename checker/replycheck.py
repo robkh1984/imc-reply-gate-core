@@ -3314,6 +3314,16 @@ def check_presend_review(text):
                  "the review record at %s lists %s finding(s) against this exact draft text. A reviewed defect is "
                  "fixed before sending: change the draft, keep the reviewed bytes as %s.reviewed, and stamp again."
                  % (rp, fm.group(1), _dn))
+        # serial 48 (O11, OI-0979, Rob R465 2026-12-02 21:37 PST, row 3 choice b): a record with findings that matches
+        # only the kept .reviewed copy means the draft was changed after a review that found defects, and nobody has
+        # read the changed bytes. O10 measured the gap: the fixed draft stamped, and the next review of it returned
+        # NOT SUPPORTED. A review with 0 findings still allows a later edit (the field's review-once flow).
+        elif _NEWFMT[0] and int(fm.group(1)) > 0 and _sl.group(1) != review_draft_sha(_dp):
+            fail("REVIEW-FINDINGS-UNREVIEWED",
+                 "the review record at %s lists %s finding(s) for the earlier draft, and this draft has changed since. "
+                 "A fix to reviewed findings is read again before sending (R465, OI-0979): brief the reviewer on this "
+                 "draft, record its answer with ledgerreview.py --record, and stamp again."
+                 % (rp, fm.group(1)))
         # *** RECO-SUBSTANCE, 2026-11-22. THE HALF NO REGEX CAN DECIDE. ***
         # RECO-STATED (runbehind.py) can see that a Recommendation cell has an advice clause, that
         # the clause is not a CHECKED line and that it names an action. It cannot see whether the
