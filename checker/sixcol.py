@@ -340,17 +340,16 @@ def evidence_fails(text, log=None):
                                 "choice needs the measured basis beside it (Rob 2026-11-28 and 2026-11-29)" % rid))
                 else:
                     cites[rid] = sorted(set(cites.get(rid, [])) | set(_expand(rspec)))
-            elif norec and _measured_figures(rec[:rec.find(norec[0])]) and not _expand(
-                    " ".join(m.group(1) for m in CITE_RE.finditer(norec[0]))):
-                # O8 (OI-0853, Rob 2026-11-30 'This is not a recommendation'; OI-0851): 'No recommendation:' is for a
-                # choice no run can support. When the known facts are measured figures (counts, rates, sizes), each
-                # choice can be backtested on that data, so the row must recommend the one that passes, or cite the
-                # run that shows none does.
-                out.append(("DECISION-NO-RECO", "row %s says 'No recommendation:' but its known facts are measured "
-                            "figures (%s), so each choice can be tested on that data (Rob 2026-11-30, OI-0853): "
-                            "backtest the choices and write 'Recommended: (x) because <result> (evidence.log Ln).', or "
-                            "cite in the 'No recommendation:' sentence the evidence.log line of the run that shows no "
-                            "choice passes" % (rid, ", ".join(_measured_figures(rec[:rec.find(norec[0])])[:3]))))
+            elif norec and not _expand(" ".join(m.group(1) for m in CITE_RE.finditer(norec[0]))):
+                # O14 serial 50 (OI-0995, Rob 2026-12-03 15:52 PST "Option a"): this test keyed on digits in the known
+                # facts (O8 OI-0853), so the same fact passed once its digits were spelled out, and an uncited intent
+                # reason passed outright - the shape O13 used to send Rob a decision the field already settled. Every
+                # 'No recommendation:' sentence now cites the evidence.log line that shows why no run can support a
+                # choice (the read of the governing text, or the backtest that no choice passes), digits or not.
+                out.append(("DECISION-NO-RECO", "row %s says 'No recommendation:' but that sentence cites no evidence.log "
+                            "line (Rob 2026-12-03, OI-0995; OI-0853): cite the line that shows why no run can support a "
+                            "choice - the read of the governing text, or the run that shows no choice passes - or write "
+                            "'Recommended: (x) because <result> (evidence.log Ln).'" % rid))
             elif not norec:
                 out.append(("DECISION-NO-RECO", "row %s gives choices but no recommendation (Rob 2026-11-29: 'These are "
                             "not recommendations. These are options'): add 'Recommended: (x) because <measured basis> "

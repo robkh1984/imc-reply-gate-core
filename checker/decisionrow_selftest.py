@@ -32,7 +32,8 @@ cases = [
     ("no choices", row("Rob", GOOD.split(" Choices:")[0] + " Recommended: (a), because the copy applies (evidence.log L3)."), {"DECISION-ROW"}),
     ("O6b Rob 2026-11-29: options only, no recommendation", row("Rob", OPTIONS_ONLY), {"DECISION-NO-RECO"}),
     ("O6b Recommended: sentence with no evidence.log line", row("Rob", OPTIONS_ONLY + " Recommended: (a), because it is simpler."), {"DECISION-LEAN"}),
-    ("O6b No recommendation: with its reason passes", row("Rob", OPTIONS_ONLY + " No recommendation: both choices rest on your intent, which no run can measure."), set()),
+    ("O6b No recommendation: with its reason passes", row("Rob", OPTIONS_ONLY + " No recommendation: both choices rest on your intent, which no run can measure (evidence.log L3)."), set()),
+    ("O14 OI-0995 uncited intent reason now fails", row("Rob", OPTIONS_ONLY + " No recommendation: both choices rest on your intent, which no run can measure."), {"DECISION-NO-RECO"}),
     ("DECISION owned by Claude", row("Claude", GOOD), {"DECISION-ROW"}),
     ("non-DECISION Rob action with no cited run", row("Rob", "Approve the staged edit."), {"REC-NO-EVIDENCE"}),
     ("non-DECISION Rob action with a cited run passes the mechanical half",
@@ -54,13 +55,18 @@ cases = [
      {"DECISION-NO-RECO"}),
     ("O8 OI-0853 CONTROL numbers only in the choices, reason is intent: passes",
      row("Rob", OPTIONS_ONLY.replace("(a) apply it, (b) leave the row as it is", "(a) cap 1,260 files, (b) cap 1,500 files")
-         + " No recommendation: both caps rest on how much clutter you accept, which no run can measure."), set()),
+         + " No recommendation: both caps rest on how much clutter you accept, which no run can measure (evidence.log L3)."), set()),
     ("O8 OI-0853 CONTROL measured counts with a cited Recommended: sentence passes",
      row("Rob", CAP_KNOWN + " Recommended: (a), because the 7-day backtest keeps the count under it (evidence.log L3).",
          rid="1 (Laptop file-count cap)"), set()),
     ("O8 OI-0853 CONTROL measured counts, No recommendation citing the backtest that no choice passes",
      row("Rob", CAP_KNOWN + " No recommendation: the backtest of both caps fails on the measured week (evidence.log L3)."),
      set()),
+    # O14 serial 50 (OI-0995, Rob 2026-12-03 "Option a"): the verdict must not change when digits in an unchanged
+    # fact are spelled out. Same fact, same uncited reason: both fail; both pass once the reason cites a line.
+    ("O14 OI-0995 digits, uncited reason", row("Rob", CAP_KNOWN + " No recommendation: the figure is your choice to make."), {"DECISION-NO-RECO"}),
+    ("O14 OI-0995 same fact without digits, uncited reason", row("Rob", CAP_KNOWN.replace("412 files in the last 7 days and 1,180", "some files this week and more").replace("cap 1,260 files, (b) cap 1,500 files", "a lower cap, (b) a higher cap") + " No recommendation: the figure is your choice to make."), {"DECISION-NO-RECO"}),
+    ("O14 OI-0995 CONTROL same fact without digits, cited reason passes", row("Rob", CAP_KNOWN.replace("412 files in the last 7 days and 1,180", "some files this week and more").replace("cap 1,260 files, (b) cap 1,500 files", "a lower cap, (b) a higher cap") + " No recommendation: the read of both caps shows the choice is your clutter tolerance (evidence.log L3)."), set()),
     # O10 serial 46 (OI-0823, Rob 2026-11-27 'Are these recommendations measured and tested?'): a quality claim that
     # cites only a mechanics run (L14: an edit applied to two copies, cmp exit 0) is not measured; L9 is a fixture run.
     ("O10 OI-0823 'Approve it: it improves the row' on a mechanics-only run",
