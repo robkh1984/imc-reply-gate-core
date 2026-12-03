@@ -46,6 +46,24 @@ open(DRAFT, "w").write("draft v1 edited in place after review\n")
 ok, why = lr.bind_ok(REAL, fx2.name, verify=False, draft=DRAFT); good = not ok; bad += not good
 print(("PASS " if good else "FAIL ") + "serial 44: in-place edit after review is refused -> " + ("accepted" if ok else "refused"))
 os.unlink(fx2.name)
+# serial 47 (O11 OI-0973): an async reviewer. The Agent launch returns only its agentId; its verdict reaches the session
+# as a notification, so the session sends the agent a SendMessage asking it to repeat its answer verbatim.
+open(DRAFT, "w").write("draft v3 reviewed by an async agent\n")
+SHA3 = _h.sha256(open(DRAFT, "rb").read()).hexdigest()
+fx3 = tempfile.NamedTemporaryFile("w", suffix=".log", delete=False)
+fx3.write("1\t2026-12-02 20:40:00 PST\tAgent\tid=toolu_a\tin=000000000000\tcmd=model=sonnet subagent_type=default prompt=Work in %s. The report file is draft.md there. DRAFT-SHA256: %s\tout=" % (d, SHA3) + esc("Async agent launched successfully.\n{\"agentId\": \"a9f00ddba11c0ffee\"}") + "\tmac=0123456789abcdef\n")
+fx3.write("2\t2026-12-02 20:41:00 PST\tSendMessage\tid=toolu_b\tin=000000000000\tcmd=to=a9f00ddba11c0ffee message=Repeat your final answer verbatim. DRAFT-SHA256: %s\tout=" % ("0" * 64) + esc('{"inlineHandback": {"content": [{"text": "' + REAL + '"}]}}') + "\tmac=0123456789abcdef\n")
+fx3.write("3\t2026-12-02 20:42:00 PST\tSendMessage\tid=toolu_c\tin=000000000000\tcmd=message=Repeat it. The report file is %s\tout=" % DRAFT + esc(REAL.replace("L23 is", "L23 really is")) + "\tmac=0123456789abcdef\n")
+fx3.close()
+ok, why = lr.bind_ok(REAL, fx3.name, verify=False, draft=DRAFT); good = ok; bad += not good; n_extra += 1
+print(("PASS " if good else "FAIL ") + "serial 47: async reviewer's verdict repeated over SendMessage binds to the launch brief -> " + ("accepted" if ok else "refused: " + why[:90]))
+open(DRAFT, "w").write("draft v3 edited after the async review\n")
+ok, why = lr.bind_ok(REAL, fx3.name, verify=False, draft=DRAFT); good = not ok; bad += not good; n_extra += 1
+print(("PASS " if good else "FAIL ") + "serial 47: the same SendMessage verdict against an edited draft is refused (the session's own DRAFT-SHA256 in its message is ignored) -> " + ("accepted" if ok else "refused"))
+_alt = REAL.replace("L23 is", "L23 really is")
+ok, why = lr.bind_ok(_alt, fx3.name, verify=False, draft=DRAFT); good = not ok; bad += not good; n_extra += 1
+print(("PASS " if good else "FAIL ") + "serial 47: a SendMessage line with no to= cannot bind by naming the draft in its own text -> " + ("accepted" if ok else "refused"))
+os.unlink(fx3.name)
 os.unlink(fx.name)
 print("recordbind_selftest: %d of %d pass" % (len(CASES) + len(DCASES) + n_extra - bad, len(CASES) + len(DCASES) + n_extra))
 sys.exit(1 if bad else 0)

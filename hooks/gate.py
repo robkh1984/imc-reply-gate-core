@@ -1109,7 +1109,8 @@ PROMPT_REMINDER = (
     "evidence.log into one folder (python3 \"" + os.path.join(os.path.dirname(os.path.abspath(__file__)), "ledger.py") + "\" export "
     "<session id> <folder>), brief the reviewer with the output of python3 \"" + os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "checker", "ledgerreview.py") + "\" "
     "--print-prompt <draft> (serial 44: it ends with the DRAFT-SHA256 --record requires) plus one line naming that folder and the draft, save its answer to a file, then run ledgerreview.py "
-    "--record <draft> <answer file>. Precheck, in THIS session, is: python3 \"" + os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "checker", "precheck.py") + "\" <draft> "
+    "--record <draft> <answer file>. If the reviewer came back as a background notification instead of tool output (serial 47, "
+    "OI-0973), SendMessage its agentId 'Repeat your final answer verbatim' and record that reply. Precheck, in THIS session, is: python3 \"" + os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "checker", "precheck.py") + "\" <draft> "
     "(0.3.71: the absolute path is printed every turn because the plug-in folder can be renamed mid-session, for "
     "example to imc-reply-gate~g2 after an update, and because the SessionStart pointer is skipped at startup; "
     "measured 2026-11-19 in the Disability Claim session \"Plaud export and Drive cleanup\", which said the checker was "
@@ -1162,7 +1163,7 @@ def duplicate_fails(text, pending, key):
         return []
     return [("TABLE-DUPLICATE", "the previous reply in this session was blocked for its prose only; its "
              "next-steps table passed and is already on Rob's screen, and this reply repeats it (%d of %d rows "
-             "verbatim). If work remains that needs nothing from Rob, keep going with tool calls (OI-0846). When the turn must end, end it with ONE line of at most 400 characters, no table, naming no decision for Rob; that line passes (OI-0830): no CORRECTION line, no second table. Put the corrected wording at the top of your next reply, above its one table. Do NOT resend the table."
+             "verbatim). If work remains that needs nothing from Rob, keep going with tool calls (OI-0846). When the turn must end, end it with ONE line of at most 400 characters, no table, naming no decision for Rob; that line owes no table (EVERY-REPLY-TABLE is waived for it, OI-0830) and every other check still applies to it: no CORRECTION line, no second table. Put the corrected wording at the top of your next reply, above its one table. Do NOT resend the table."
              % (len(old & set(new)), len(old)))]
 
 
@@ -2002,13 +2003,13 @@ def main():
                              "THE BLOCKED TEXT IS ALREADY ON ROB'S SCREEN. This closing text has no table; it is %d "
                              "characters, over the %d-character limit for unstamped text (PRECHECK-MISSING). This block "
                              "is about the closing text only and says nothing about any table sent earlier this "
-                             "turn. If work remains that needs nothing from Rob, keep going with tool calls (OI-0846). When the turn must end, end it with ONE line of at most 400 characters, no table, naming no decision for Rob; that line passes (OI-0830). From the next reply on, keep the "
+                             "turn. If work remains that needs nothing from Rob, keep going with tool calls (OI-0846). When the turn must end, end it with ONE line of at most 400 characters, no table, naming no decision for Rob; that line owes no table (EVERY-REPLY-TABLE is waived for it, OI-0830) and every other check still applies to it. From the next reply on, keep the "
                              "closing line at %d characters or fewer, or precheck it.\n"
                              % (n, MAX_BLOCKS, len(text.strip()), PROGRESS_MAX, PROGRESS_MAX))
             sys.exit(2)
         sys.stderr.write("imc-reply-gate blocked this reply (%d of %d this turn). "
                          "THE BLOCKED TEXT IS ALREADY ON ROB'S SCREEN. Its next-steps table was sent without a "
-                         "precheck.py stamp for the exact text (PRECHECK-MISSING). Do NOT resend the table. When the turn must end, end it with ONE line of at most 400 characters, no table, naming no decision for Rob; that line passes (OI-0830). Send "
+                         "precheck.py stamp for the exact text (PRECHECK-MISSING). Do NOT resend the table. When the turn must end, end it with ONE line of at most 400 characters, no table, naming no decision for Rob; that line owes no table (EVERY-REPLY-TABLE is waived for it, OI-0830) and every other check still applies to it. Send "
                          "no CORRECTION line after it; state at the top of your next reply that the table above was sent without its pre-check and was not re-verified as sent. Send every later table through SendUserMessage after "
                          "precheck.py stamps it, unchanged.%s\n" % (n, MAX_BLOCKS, first_diff_hint(rawtext)))
         sys.exit(2)
@@ -2016,7 +2017,7 @@ def main():
         # 0.2.5: the block is about the prose only. The table already on Rob's screen passed.
         sys.stderr.write("imc-reply-gate blocked this reply (%d of %d this turn). "
                          "THE BLOCKED TEXT IS ALREADY ON ROB'S SCREEN. The table above passed; do NOT resend it. "
-                         "If work remains that needs nothing from Rob, keep going with tool calls (OI-0846). When the turn must end, end it with ONE line of at most 400 characters, no table, naming no decision for Rob; that line passes (OI-0830): no CORRECTION line. Put the corrected prose at the top of your next reply, above its one table. A repeated table fails TABLE-DUPLICATE - two "
+                         "If work remains that needs nothing from Rob, keep going with tool calls (OI-0846). When the turn must end, end it with ONE line of at most 400 characters, no table, naming no decision for Rob; that line owes no table (EVERY-REPLY-TABLE is waived for it, OI-0830) and every other check still applies to it: no CORRECTION line. Put the corrected prose at the top of your next reply, above its one table. A repeated table fails TABLE-DUPLICATE - two "
                          "tables per reply is what Rob called confusing (2026-10-14 13:36 PDT). To point at the failing sentence, put it in double quotes or a code block; quoted text is not checked as your own claim. Failures:\n" % (n, MAX_BLOCKS))
         for c, m in live:
             sys.stderr.write("FAIL  [%s] %s\n" % (c, m))
@@ -2036,7 +2037,7 @@ def main():
     sys.stderr.write("imc-reply-gate blocked this reply (%d of %d this turn). "
                      "THE BLOCKED TEXT IS ALREADY ON ROB'S SCREEN (measured 2026-10-04 for both the final "
                      "reply and SendUserMessage). DO NOT RESEND IT WHOLE - that is what makes a duplicate. "
-                     "If work remains that needs nothing from Rob, keep going with tool calls (OI-0846). When the turn must end, end it with ONE line of at most 400 characters, no table, naming no decision for Rob; that line passes (OI-0830) and no CORRECTION line; put the corrected sentences at the top of your next reply, above its table. To point at the failing sentence, put it in double quotes or a code block; quoted text is not checked as your own claim. Failures:\n" % (n, MAX_BLOCKS))
+                     "If work remains that needs nothing from Rob, keep going with tool calls (OI-0846). When the turn must end, end it with ONE line of at most 400 characters, no table, naming no decision for Rob; that line owes no table (EVERY-REPLY-TABLE is waived for it, OI-0830) and every other check still applies to it and no CORRECTION line; put the corrected sentences at the top of your next reply, above its table. To point at the failing sentence, put it in double quotes or a code block; quoted text is not checked as your own claim. Failures:\n" % (n, MAX_BLOCKS))
     for c, m in live:
         sys.stderr.write("FAIL  [%s] %s\n" % (c, m))
     sys.exit(2)

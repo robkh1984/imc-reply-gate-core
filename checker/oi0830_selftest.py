@@ -70,5 +70,9 @@ import time; time.sleep(1.1)
 call(h, "prompt", "", "s-e")
 rc, err = call(h, "stop", NOTE, "s-e")
 chk("E control: a block in the previous turn waives nothing", rc == 2 and "EVERY-REPLY-TABLE" in err, "rc=%s %s" % (rc, err))
+# F control (serial 47, O11): the Stop text promised "that line passes", but the waiver removes only EVERY-REPLY-TABLE,
+# so a block message may promise only that. No block text may say the line passes outright.
+_g = open(GATE, encoding="utf-8").read()
+chk("F control: no block text promises the after-block line passes every check", "that line passes" not in _g and _g.count("EVERY-REPLY-TABLE is waived for it, OI-0830") >= 4, "promise strings found")
 print("OI-0830 SELFTEST %s" % ("OK" if not bad else "FAILED (%d)" % bad))
 sys.exit(1 if bad else 0)

@@ -114,6 +114,19 @@ def _reviewed_copy_ok(cmd, draft):
     return False
 
 
+def _agent_brief_for(lp, agent_id, bad=()):
+    """serial 47: the cmd (brief) of the Agent line whose output names agent_id, or None."""
+    if not agent_id or len(agent_id) < 7:
+        return None
+    for i, line in enumerate(open(lp, encoding="utf-8", errors="replace").read().split("\n"), 1):
+        f = line.split("\t")
+        if i in bad or len(f) < 7 or f[2] != "Agent":
+            continue
+        if agent_id in "\t".join(f[6:]):
+            return f[5][4:] if f[5].startswith("cmd=") else f[5]
+    return None
+
+
 def bind_ok(res, lp, verify=True, draft=None):
     """Serial 42 (O8 OI-0865 close-out review, CONFIDENCE 8/10: 'whether that session could write a SUPPORTED record
     by hand'): a reviewer answer is recorded only when its opening text appears in the output of an Agent or
@@ -145,6 +158,18 @@ def bind_ok(res, lp, verify=True, draft=None):
             if seen and want and seen.group(1) != want.group(1):
                 return False, "evidence.log line %d shows the reviewer's verdict %s, not %s" % (i, seen.group(1), want.group(1))
             cmd = f[5][4:] if f[5].startswith("cmd=") else f[5]
+            # serial 47 (O11 OI-0973): an async reviewer's verdict reaches the session as a notification, not as tool
+            # output, so the session asks the agent over SendMessage to repeat it verbatim. The draft binding then comes
+            # from the Agent launch whose output carries that recipient's agentId (its brief named the draft and its
+            # DRAFT-SHA256), never from the session's own SendMessage text.
+            if f[2] == "SendMessage":
+                _to = re.match(r"to=(\S+)", cmd)
+                _brief = _agent_brief_for(lp, _to.group(1), bad) if _to else None
+                if _brief is None:
+                    return False, ("evidence.log line %d is a SendMessage answer, but no Agent launch in evidence.log carries "
+                                   "agentId %s, so the draft its reviewer read is unknown; SendMessage the agent by its "
+                                   "agentId" % (i, _to.group(1) if _to else "(no to= recorded)"))
+                cmd = _brief
             if not _reviewed_copy_ok(cmd, draft):
                 return False, ("evidence.log line %d is the reviewer's answer, but the file its brief named does not match %s "
                                "byte for byte: the draft changed after review, so review the current draft" % (i, draft))

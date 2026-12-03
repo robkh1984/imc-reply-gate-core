@@ -93,6 +93,10 @@ def input_summary(tool, ti):
     if tool == "Agent" and isinstance(ti, dict):
         return "model=%s subagent_type=%s prompt=%s" % (str(ti.get("model") or "inherit").strip() or "inherit",
                                                          str(ti.get("subagent_type") or "default"), str(ti.get("prompt") or ""))
+    # serial 47 (O11 OI-0973): a SendMessage line names its recipient, so ledgerreview.py --record can tie a verdict an
+    # async reviewer repeats over SendMessage back to the Agent launch whose brief named the draft.
+    if tool == "SendMessage" and isinstance(ti, dict):
+        return "to=%s message=%s" % (str(ti.get("to") or ""), str(ti.get("message") or ""))
     if isinstance(ti, dict):
         for k in ("command", "file_path", "path", "pattern", "query", "url", "prompt", "message"):
             if ti.get(k):
@@ -263,6 +267,7 @@ def selftest():
     t("Agent line opens with its model (0.4.26, O4)", input_summary("Agent", {"model": "sonnet", "subagent_type": "general-purpose", "prompt": "run x"}), "model=sonnet subagent_type=general-purpose prompt=run x")
     t("Agent line with no model says inherit (0.4.26, O4)", input_summary("Agent", {"prompt": "run x"}).split(" ")[0], "model=inherit")
     t("Bash line unchanged (0.4.26)", input_summary("Bash", {"command": "ls"}), "command=ls")
+    t("SendMessage line names its recipient (serial 47, OI-0973)", input_summary("SendMessage", {"to": "a81a8bf", "message": "repeat"}), "to=a81a8bf message=repeat")
     t("each line has 8 tab fields", [len(l.split("\t")) for l in lines], [8, 8, 8])
     t("time is Pacific", bool(re.search(r"\tP[SD]T\t|\d P[SD]T\t", lines[0])), True)
     t("a long output is cut to head and tail", "[..." in lines[2] and len(lines[2]) < 1400, True)
