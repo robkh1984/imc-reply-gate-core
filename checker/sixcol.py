@@ -260,11 +260,34 @@ def _measured_figures(text):
     return [m.group(0).strip() for m in _FIG_RE.finditer(_FIG_STRIP.sub(" ", text))]
 
 
+# O10 serial 46 (OI-0823): what counts as a quality claim, a quality measure and a mechanics-only run.
+QUALITY_CLAIM_RE = re.compile(r"\b(improv(e|es|ed|ing|ement)s?|better|clearer|cleaner|stronger|more (readable|useful|"
+                              r"accurate|helpful|precise|complete)|higher[- ]quality|easier to (read|use|follow))\b", re.I)
+QUALITY_MEASURE_RE = re.compile(r"\b(scor(e|es|ed|er|ing)|rat(ed|ing|ings)|grad(ed|er|ing)|reviewer|verdict|judge[ds]?|"
+                                r"precision|recall|accuracy|agreement|benchmark|eval(s|uation)?|SUPPORTED)\b", re.I)
+MECHANICS_RE = re.compile(r"\b(cmp|diff|cp|patch|appl(y|ies|ied)|sha256|shasum|md5|editpair|byte[- ]for[- ]byte|"
+                          r"identical|cleanly|matches)\b", re.I)
+
+
+def _quality_basis(rec):
+    """-> the sentence a Rob row rests its recommendation on, when it makes a quality claim; else ''.
+    A DECISION: row rests on its Recommended: sentence; any other Rob row on its sentences that do not state an unknown."""
+    sents = re.split(r"(?<=[.!?])\s+", rec)
+    if DECISION_RE.match(rec):
+        basis = [x for x in sents if DECISION_RECO_RE.match(x)]
+    else:
+        basis = [x for x in sents if not re.search(r"\bunknown\b", x, re.I)]
+    for x in basis:
+        if QUALITY_CLAIM_RE.search(x):
+            return x.strip()
+    return ""
+
+
 def evidence_fails(text, log=None):
     rows = new_table_rows(text)
     if not rows:
         return []
-    out, cites = [], {}
+    out, cites, qclaims = [], {}, {}
     for rid, c in rows:
         if len(c) != 6:
             out.append(("TABLE-SHAPE", "row %s has %d cells; the table is '%s' (6 cells)" % (rid, len(c), NEW_HEADER_TEXT)))
@@ -278,6 +301,10 @@ def evidence_fails(text, log=None):
                             "nothing; a row that asks Rob for nothing does not go in the table. Drop it, or give the action "
                             "or DECISION: with its measured basis (OI-0842)" % (rid, rec.strip()[:30])))
             continue
+        if owner.strip().lower() == "rob":
+            _qb = _quality_basis(rec)
+            if _qb:
+                qclaims[rid] = _qb
         if DECISION_RE.match(rec):
             if owner.strip().lower() != "rob":
                 out.append(("DECISION-ROW", "row %s opens DECISION: but its Owner is %r; an untestable recommendation "
@@ -358,12 +385,14 @@ def evidence_fails(text, log=None):
         seqs = set()
         badseq = set()
         badlines = {i for i, _r in bad}
+        bodies = {}
         for i, line in enumerate(open(lp, encoding="utf-8", errors="replace").read().split("\n"), 1):
             if not line.strip():
                 continue
             f0 = line.split("\t", 1)[0]
             if f0.isdigit():
                 (badseq if i in badlines else seqs).add(int(f0))
+                bodies[int(f0)] = line
     except Exception as e:
         out.append(("REC-NO-EVIDENCE", "evidence.log at %s could not be verified (%s), so no cited line counts" % (lp, str(e)[:120])))
         return out
@@ -376,6 +405,18 @@ def evidence_fails(text, log=None):
         if missing:
             out.append(("REC-NO-EVIDENCE", "row %s cites evidence.log line(s) %s that do not exist (the log holds %d lines)"
                         % (rid, ", ".join("L%d" % x for x in missing), n)))
+        # O10 serial 46 (OI-0823, Rob 2026-11-27 'Are these recommendations measured and tested?'): a Rob row that
+        # recommends on a QUALITY claim (improves, clearer, better ...) must cite a run that measures quality (a score,
+        # a rating, a reviewer or grader verdict, an agreement rate). Cited runs that only show the edit applies, copies
+        # or diffs cleanly test mechanics, not quality, so the row fails REC-QUALITY-MECHANICS.
+        if rid in qclaims and not forged and not missing:
+            got = [bodies.get(x, "") for x in nums]
+            if got and not any(QUALITY_MEASURE_RE.search(g) for g in got) and all(MECHANICS_RE.search(g) for g in got):
+                out.append(("REC-QUALITY-MECHANICS", "row %s recommends on a quality claim (%r) but every cited "
+                            "evidence.log line (%s) tests only mechanics (applies, copies, diffs or hashes cleanly); cite "
+                            "a run that measures the quality (a score, rating, reviewer or grader verdict), or recommend "
+                            "only what the mechanics run shows (OI-0823)" % (rid, qclaims[rid][:60],
+                                                                              ", ".join("L%d" % x for x in nums))))
     return out
 
 

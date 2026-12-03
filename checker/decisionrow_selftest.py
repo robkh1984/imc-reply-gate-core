@@ -61,6 +61,18 @@ cases = [
     ("O8 OI-0853 CONTROL measured counts, No recommendation citing the backtest that no choice passes",
      row("Rob", CAP_KNOWN + " No recommendation: the backtest of both caps fails on the measured week (evidence.log L3)."),
      set()),
+    # O10 serial 46 (OI-0823, Rob 2026-11-27 'Are these recommendations measured and tested?'): a quality claim that
+    # cites only a mechanics run (L14: an edit applied to two copies, cmp exit 0) is not measured; L9 is a fixture run.
+    ("O10 OI-0823 'Approve it: it improves the row' on a mechanics-only run",
+     row("Rob", "Approve it: the edit improves the row (evidence.log L14)."), {"REC-QUALITY-MECHANICS"}),
+    ("O10 OI-0823 DECISION Recommended on a quality claim, mechanics-only cite",
+     row("Rob", OPTIONS_ONLY.replace("(evidence.log L3)", "(evidence.log L14)")
+         + " Recommended: (a), because the edit makes the row clearer (evidence.log L14)."), {"REC-QUALITY-MECHANICS"}),
+    ("O10 OI-0823 CONTROL Recommended on what the mechanics run shows passes",
+     row("Rob", OPTIONS_ONLY.replace("(evidence.log L3)", "(evidence.log L14)")
+         + " Recommended: (a), because the copy run shows it changes only the target text (evidence.log L14)."), set()),
+    ("O10 OI-0823 CONTROL quality claim citing a run that is not mechanics-only passes",
+     row("Rob", "Approve it: the edit improves the row, as the fixture run shows (evidence.log L9)."), set()),
 ]
 bad = 0
 for name, text, want in cases:

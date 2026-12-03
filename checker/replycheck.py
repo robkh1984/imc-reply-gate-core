@@ -7265,15 +7265,39 @@ def main():
     for _c, _m in _sixcol.evidence_fails(_raw_text) + _sixcol.table_last_fails(_raw_text):
         fail(_c, _m)
     _sixcol.demote(FAILS, WARNS)
+    # O10 serial 46 (OI-0819): the portable route (REPLYCHECK_PORTABLE=1, 3 WATCHDOG's fallback in Drive
+    # reply-checker-portable) runs this file with no gate around it, so the waivers the gate applies (checker/
+    # waivers.txt) were never applied there and a valid report failed on OPEN-ROW-LINK, TEST-FIELD and RULINGS-CITED.
+    # In portable mode only, a FAIL whose code waivers.txt beside this file lists is printed as WAIVED and does not
+    # count; every other run, the Mac and the gate included, is unchanged.
+    _waived = _portable_waive(FAILS)
     for m in INFO:
         print("INFO  " + m)
     for c, m in WARNS:
         print("WARN  [%s] %s" % (c, m))
+    for c, m in _waived:
+        print("WAIVED  [%s] %s" % (c, m))
     for c, m in FAILS:
         print("FAIL  [%s] %s" % (c, m))
     print("---")
-    print("%d FAIL, %d WARN" % (len(FAILS), len(WARNS)))
+    print("%d FAIL, %d WARN" % (len(FAILS), len(WARNS)) + (", %d WAIVED (waivers.txt, portable)" % len(_waived) if _waived else ""))
     sys.exit(1 if FAILS else 0)
+
+
+def _portable_waive(fails, environ=None, here=None):
+    """O10 serial 46 (OI-0819): in REPLYCHECK_PORTABLE=1 runs, move FAILs whose code is listed in waivers.txt beside
+    this file out of `fails` (in place) and return them. Not portable, or no waivers.txt: return [] and change nothing."""
+    env = os.environ if environ is None else environ
+    if env.get("REPLYCHECK_PORTABLE") != "1":
+        return []
+    wf = os.path.join(here or os.path.dirname(os.path.abspath(__file__)), "waivers.txt")
+    try:
+        codes = {ln.strip() for ln in open(wf, encoding="utf-8") if ln.strip() and not ln.lstrip().startswith("#")}
+    except OSError:
+        return []
+    out = [(c, m) for c, m in fails if c in codes]
+    fails[:] = [(c, m) for c, m in fails if c not in codes]
+    return out
 
 
 if __name__ == "__main__":
