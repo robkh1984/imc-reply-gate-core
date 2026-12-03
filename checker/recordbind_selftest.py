@@ -64,6 +64,37 @@ _alt = REAL.replace("L23 is", "L23 really is")
 ok, why = lr.bind_ok(_alt, fx3.name, verify=False, draft=DRAFT); good = not ok; bad += not good; n_extra += 1
 print(("PASS " if good else "FAIL ") + "serial 47: a SendMessage line with no to= cannot bind by naming the draft in its own text -> " + ("accepted" if ok else "refused"))
 os.unlink(fx3.name)
+# serial 49 (O12 OI-0986): the live SendMessage shape, as evidence.log line 287 of session 670cc1a7 recorded it on
+# 2026-12-03: the tool output is real JSON (json.dumps), so the reviewer's newlines and quotes are JSON escapes, and an
+# app marker block comes first. Serial 47's fixture put raw newlines inside the JSON, which the live tool never does.
+import json as _j
+REALQ = REAL.replace("L23 is a git push", "L23 is a \"git push\"")
+open(DRAFT, "w").write("draft v4 reviewed by an async agent, live handback shape\n")
+SHA4 = _h.sha256(open(DRAFT, "rb").read()).hexdigest()
+_hb = _j.dumps({"inlineHandback": {"content": [{"text": "<tools-used-before-summary>ReadMcpResourceTool</tools-used-before-summary>\n", "type": "text"}, {"text": REALQ, "type": "text"}]}})
+fx4 = tempfile.NamedTemporaryFile("w", suffix=".log", delete=False)
+fx4.write("1\t2026-12-03 10:19:00 PST\tAgent\tid=toolu_d\tin=000000000000\tcmd=model=sonnet prompt=Work in %s. The report file is draft.md there. DRAFT-SHA256: %s\tout=" % (d, SHA4) + esc("Async agent launched successfully.\n{\"agentId\": \"a4c4d2f0d95528f59\"}") + "\tmac=0123456789abcdef\n")
+fx4.write("2\t2026-12-03 10:20:44 PST\tSendMessage\tid=toolu_e\tin=6713a0b407c4\tcmd=to=a4c4d2f0d95528f59 message=Repeat your final answer verbatim\tout=" + esc(_hb) + "\tmac=0123456789abcdef\n")
+fx4.close()
+ok, why = lr.bind_ok(REALQ, fx4.name, verify=False, draft=DRAFT); good = ok; bad += not good; n_extra += 1
+print(("PASS " if good else "FAIL ") + "serial 49: live inlineHandback JSON (escaped newlines and quotes, marker block first) binds -> " + ("accepted" if ok else "refused: " + why[:90]))
+ok, why = lr.bind_ok(REALQ.replace("NOT SUPPORTED", "SUPPORTED"), fx4.name, verify=False, draft=DRAFT); good = not ok; bad += not good; n_extra += 1
+print(("PASS " if good else "FAIL ") + "serial 49: live handback with the verdict flipped is refused -> " + ("accepted" if ok else "refused"))
+ok, why = lr.bind_ok("ReadMcpResourceTool", fx4.name, verify=False, draft=DRAFT); good = not ok; bad += not good; n_extra += 1
+print(("PASS " if good else "FAIL ") + "serial 49: the app marker block alone does not bind -> " + ("accepted" if ok else "refused"))
+# serial 49: hooks/ledger.py excerpt() keeps the first 700 and last 300 characters of a long output, so the recorded
+# JSON is cut mid-string (live line 287 was 1,817 characters, cut at 700) and is never valid JSON.
+LONG = REALQ + "\n\n" + "Row detail. " * 120
+_hb2 = _j.dumps({"inlineHandback": {"content": [{"text": "<tools-used-before-summary>ReadMcpResourceTool</tools-used-before-summary>\n", "type": "text"}, {"text": LONG, "type": "text"}], "message": "Resumed agent."}})
+_cut = _hb2[:700] + " [...%d chars...] " % (len(_hb2) - 1000) + _hb2[-300:]
+fx5 = tempfile.NamedTemporaryFile("w", suffix=".log", delete=False)
+fx5.write("1\t2026-12-03 10:19:00 PST\tAgent\tid=toolu_f\tin=000000000000\tcmd=model=sonnet prompt=Work in %s. The report file is draft.md there. DRAFT-SHA256: %s\tout=" % (d, SHA4) + esc("Async agent launched successfully.\n{\"agentId\": \"a4c4d2f0d95528f59\"}") + "\tmac=0123456789abcdef\n")
+fx5.write("2\t2026-12-03 10:20:44 PST\tSendMessage\tid=toolu_g\tin=6713a0b407c4\tcmd=to=a4c4d2f0d95528f59 message=Repeat your final answer verbatim\tout=" + esc(_cut) + "\tmac=0123456789abcdef\n")
+fx5.close()
+ok, why = lr.bind_ok(LONG, fx5.name, verify=False, draft=DRAFT); good = ok; bad += not good; n_extra += 1
+print(("PASS " if good else "FAIL ") + "serial 49: live handback cut by the ledger's 700+300 excerpt still binds -> " + ("accepted" if ok else "refused: " + why[:90]))
+os.unlink(fx5.name)
+os.unlink(fx4.name)
 os.unlink(fx.name)
 print("recordbind_selftest: %d of %d pass" % (len(CASES) + len(DCASES) + n_extra - bad, len(CASES) + len(DCASES) + n_extra))
 sys.exit(1 if bad else 0)

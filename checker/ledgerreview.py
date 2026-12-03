@@ -127,6 +127,35 @@ def _agent_brief_for(lp, agent_id, bad=()):
     return None
 
 
+def _unesc(s):
+    """Serial 49 (O12 OI-0986): the exact inverse of hooks/ledger.py's escape (backslash, tab, newline), one pass. The
+    old three chained .replace() calls turned the ledger's escaped backslash-n (a JSON escape inside a tool output)
+    into a backslash plus a real newline, so a JSON output could never be decoded afterwards."""
+    return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t", "\\": "\\"}.get(m.group(1), "\\" + m.group(1)), s)
+
+
+def _handback(out):
+    """Serial 49 (O12 OI-0986): a SendMessage answer is recorded as the tool's JSON, {"inlineHandback": {"content":
+    [{"text": ...}, ...]}}, with the reviewer's newlines and quotes JSON-escaped and an app marker block first; and
+    hooks/ledger.py keeps only the first 700 and last 300 characters of a long output (excerpt()), so the recorded JSON
+    is usually cut in the middle and json.loads cannot read it. Decode each "text" string literal on its own, up to its
+    closing quote or the excerpt cut, drop the <tools-used-before-summary> marker, and join them, so the head match sees
+    the reviewer's words. Any output that is not that shape is returned unchanged."""
+    if not re.match(r'\s*\{\s*"inlineHandback"', out):
+        return out
+    texts = []
+    for m in re.finditer(r'"text":\s*"((?:[^"\\]|\\.)*)', out):
+        lit = m.group(1).split(" [...", 1)[0]
+        lit = re.sub(r"(?<!\\)((?:\\\\)*)\\$", r"\1", lit)  # drop a dangling escape left by the cut
+        try:
+            t = json.loads('"' + lit + '"')
+        except Exception:
+            continue
+        texts.append(re.sub(r"<tools-used-before-summary>.*?</tools-used-before-summary>\s*", "", t, flags=re.S))
+    joined = "\n".join(t for t in texts if t.strip())
+    return joined or out
+
+
 def bind_ok(res, lp, verify=True, draft=None):
     """Serial 42 (O8 OI-0865 close-out review, CONFIDENCE 8/10: 'whether that session could write a SUPPORTED record
     by hand'): a reviewer answer is recorded only when its opening text appears in the output of an Agent or
@@ -152,7 +181,7 @@ def bind_ok(res, lp, verify=True, draft=None):
             continue
         out = "\t".join(f[6:])
         out = out[4:] if out.startswith("out=") else out
-        out = re.sub(r"\tmac=[0-9a-f]{16}$", "", out).replace("\\n", "\n").replace("\\t", "\t").replace("\\\\", "\\")
+        out = _handback(_unesc(re.sub(r"\tmac=[0-9a-f]{16}$", "", out)))
         if head and head in _norm(out):
             seen = re.search(r"RECOMMENDATION-CHECK:\s*(NOT SUPPORTED|SUPPORTED)", out)
             if seen and want and seen.group(1) != want.group(1):
