@@ -1,0 +1,3 @@
+# Demoted codes kept as permanent warnings (Rob ruling, O5 final measure). CODE<TAB>why
+ABSENCE-CLAIM	caught 1 unsupported claim in 4 flagged sentences (O5 final measure 2026-12-04)
+NOT-RUN-CLAIM	caught 1 false claim in 11 flagged sentences (O5 final measure 2026-12-04)

@@ -121,7 +121,7 @@ def _mac(key, fields, prev):
 def _last(lp):
     try:
         with open(lp, "rb") as f:
-            f.seek(0, 2); n = f.tell(); f.seek(max(0, n - 8192))
+            f.seek(0, 2); n = f.tell(); f.seek(max(0, n - 262144))  # serial 53: a handback or Agent line can now reach ~24k characters (more once escaped); 8192 bytes lost the previous line and broke the chain
             lines = [l for l in f.read().decode("utf-8", "replace").split("\n") if l.strip()]
         if lines:
             p = lines[-1].split("\t")
@@ -143,7 +143,11 @@ def append(session, tool, tinput, tresponse, tool_use_id="", ts=None):
         seq, prev = _last(lp)
         fields = [str(seq + 1), pacific(ts), tool or "?", "id=" + (tool_use_id or "-"),
                   "in=" + hashlib.sha256(raw_in.encode()).hexdigest()[:12],
-                  "cmd=" + esc(excerpt(input_summary(tool, tinput), 300, 100)),
+                  # OI-1017 / OI-1031 (O5 final measure 2026-12-04): a SubagentHandback call carries a reviewer's whole
+                  # answer as its input; cut to 300+100 characters, 0 of 8 handback lines kept the RECOMMENDATION-CHECK
+                  # verdict, so ledgerreview.py --record could never bind one. Keep up to 20000+2000 characters for it, and for an
+                  # Agent brief, whose draft name and DRAFT-SHA256 the 300+100 cut also dropped (independent review, 2026-12-04).
+                  "cmd=" + esc(excerpt(input_summary(tool, tinput), *((20000, 2000) if tool in ("SubagentHandback", "Agent") else (300, 100)))),
                   "out=" + esc(excerpt(_flat(tresponse)))]
         line = "\t".join(fields) + "\tmac=" + _mac(key, fields, prev)
         with open(lp, "a", encoding="utf-8") as f:

@@ -163,7 +163,14 @@ def demote(fails, warns, path=None):
     fails[:] = [(c, m) for c, m in fails if c not in codes]
     for c, m in hits:
         warns.append(("DEMOTED:" + c, m))
-    if _dt.date.today().isoformat() > DEMOTE_UNTIL:
+    # O5 final measure 2026-12-04: codes Rob ruled to keep as permanent warnings (checker/keptwarn.txt) no longer raise
+    # the delete-or-restore prompt; any other demoted code still does.
+    try:
+        kept = {l.split("\t")[0].strip() for l in open(_os.path.join(HERE, "keptwarn.txt"), encoding="utf-8")
+                if l.strip() and not l.startswith("#")}
+    except OSError:
+        kept = set()
+    if _dt.date.today().isoformat() > DEMOTE_UNTIL and any(c not in kept for c, _m in hits):
         warns.append(("DEMOTION-EXPIRED", "the 7-day warn-only window for the closing-block checks ended %s: "
                       "read %s and ask Rob to rule delete or restore for each code" % (DEMOTE_UNTIL, DEMOTE_LOG)))
     _log_demoted(hits)

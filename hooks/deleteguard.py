@@ -145,6 +145,26 @@ def _deletes(seg, tokens):
     return ""
 
 
+REDIR = re.compile(r"^\d*(>>?|<)&?")
+
+
+def _drop_redirects(args):
+    """OI-1027 (O15 2026-12-04): a shell redirect is not a delete target. 'rm -f /tmp/a 2>/dev/null' was refused as rm on
+    '<cwd>/2>/dev/null'. Drop a redirect token ('2>/dev/null', '>>log', '2>&1') and, for a bare redirect ('>', '2>'),
+    the word after it. A protected path named anywhere in the segment is still refused by the PROT search above."""
+    out, skip = [], False
+    for a in args:
+        if skip:
+            skip = False; continue
+        m = REDIR.match(a)
+        if m:
+            if m.end() == len(a):
+                skip = True
+            continue
+        out.append(a)
+    return out
+
+
 def _resolve(cwd, target):
     """A best-effort spelling of target relative to cwd, for the PROT test."""
     target = target.strip("\"'")
@@ -211,7 +231,7 @@ def _scan(cmd, cwd, depth=0):
             m = PROT.search(" " + text)   # 'ls ~/Claude/x | xargs rm': the path is in the pipe's first half
         if m:
             return why, m.group(0).strip(" \"'=(")
-        for tg in [x for x in rest if not x.startswith("-")]:
+        for tg in [x for x in _drop_redirects(rest) if not x.startswith("-")]:
             full = _resolve(cwd, tg)
             if PROT.search(" " + full):
                 return why, full
@@ -346,6 +366,13 @@ def selftest():
         t("WIRING a stamped Desktop Commander 'rm ~/Claude/x' is refused by this core's preaction.py hook", wiring(here), 2)
     else:
         t("WIRING preaction.py beside this file", os.path.exists(here), True)
+    # serial 53, OI-1027 (O15 2026-12-04): a redirect is not a delete target; protected refusals must hold
+    t("ALLOW (53) the O15 /tmp rm with 2>/dev/null", rc(DC, "rm -f /tmp/o15_sr1.tsv /tmp/o15_sr2.tsv /tmp/o15_sr3.tsv 2>/dev/null", "~/Claude/Improving-my-Claude"), 0)
+    t("ALLOW (53) a /tmp rm with a bare 2> /dev/null", rc(DC, "rm -f /tmp/a 2> /dev/null", "~/Claude/Improving-my-Claude"), 0)
+    t("ALLOW (53) a /tmp rm with 2>&1", rc(DC, "rm -f /tmp/a 2>&1", "~/Claude/Improving-my-Claude"), 0)
+    t("REFUSE (53) a protected rm with 2>/dev/null", rc(DC, "rm ~/Claude/Improving-my-Claude/x 2>/dev/null", "~/Claude/Improving-my-Claude"), 2)
+    t("REFUSE (53) a relative rm with a redirect when cwd is ~/Claude", rc(DC, "rm notes.md 2>/dev/null", "~/Claude/Improving-my-Claude"), 2)
+    t("REFUSE (53) a redirect before a protected target", rc(DC, "rm 2>/dev/null ~/Claude/x.md", "~/Claude/Improving-my-Claude"), 2)
     print("ALL CONTROLS PASSED" if all(res) else "A CONTROL FAILED")
     return all(res)
 

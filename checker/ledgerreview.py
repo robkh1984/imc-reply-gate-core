@@ -177,8 +177,35 @@ def bind_ok(res, lp, verify=True, draft=None):
     want = re.search(r"RECOMMENDATION-CHECK:\s*(NOT SUPPORTED|SUPPORTED)", res)
     for i, line in enumerate(open(lp, encoding="utf-8", errors="replace").read().split("\n"), 1):
         f = line.split("\t")
-        if i in bad or len(f) < 7 or f[2] not in ("Agent", "SendMessage"):
+        if i in bad or len(f) < 7 or f[2] not in ("Agent", "SendMessage", "SubagentHandback"):
             continue
+        if f[2] == "SubagentHandback":
+            # OI-1017 / OI-1031 (O5 final measure 2026-12-04): the reviewer's answer arrives as the input of a
+            # SubagentHandback call, so it sits in this line's cmd field (message=...). It binds only when the verdict
+            # is visible there and equals the answer's, and only to the next Agent launch, whose brief names the draft.
+            hb = _unesc(f[5][4:] if f[5].startswith("cmd=") else f[5])
+            hb = hb[8:] if hb.startswith("message=") else hb
+            if not (head and head in _norm(hb)):
+                continue
+            seen = re.search(r"RECOMMENDATION-CHECK:\s*(NOT SUPPORTED|SUPPORTED)", hb)
+            if not seen or not want:
+                return False, ("evidence.log line %d holds the start of a SubagentHandback answer but not its verdict, so it "
+                               "cannot be recorded" % i)
+            if seen.group(1) != want.group(1):
+                return False, "evidence.log line %d shows the reviewer's verdict %s, not %s" % (i, seen.group(1), want.group(1))
+            lines_all = open(lp, encoding="utf-8", errors="replace").read().split("\n")
+            brief = None
+            for j in range(i + 1, min(i + 4, len(lines_all) + 1)):
+                g = lines_all[j - 1].split("\t")
+                if j not in bad and len(g) >= 7 and g[2] == "Agent":
+                    brief = g[5][4:] if g[5].startswith("cmd=") else g[5]
+                    break
+            if brief is None:
+                return False, "evidence.log line %d is a SubagentHandback answer with no Agent launch after it, so its draft is unknown" % i
+            if not _reviewed_copy_ok(brief, draft):
+                return False, ("evidence.log line %d is the reviewer's answer, but the file its brief named does not match %s "
+                               "byte for byte: the draft changed after review, so review the current draft" % (i, draft))
+            return True, "matched evidence.log line %d (SubagentHandback)" % i
         out = "\t".join(f[6:])
         out = out[4:] if out.startswith("out=") else out
         out = _handback(_unesc(re.sub(r"\tmac=[0-9a-f]{16}$", "", out)))

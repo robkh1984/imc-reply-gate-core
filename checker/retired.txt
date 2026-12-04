@@ -16,3 +16,5 @@ PREVENTS	14 hits: no Prevents recurrence: label, which the 6-column table has no
 MEASURED-LABEL	52 hits: a CHECKED: line naming no command; CHECKED: lines are retired
 ABOVE-TABLE-CAP	0 hits; a prose length cap from the retired format
 SENT-CHECKED	0 hits; requires a retired CHECKED: line quoting Rob
+SITE-FAULT	O5 final: 0 hits since 2026-11-28
+LEDGER-0	O5 final: 115 hits, no sentence named
