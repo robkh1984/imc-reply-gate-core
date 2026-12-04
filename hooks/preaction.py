@@ -276,6 +276,19 @@ def hook():
             return 2
     except Exception as _e:
         print("PREACTION: release-lock check crashed (%s); allowing" % _e, file=sys.stderr)
+    # serial 51 (O15, OI-0990): no tool call deletes a file under ~/Claude or My Drive/AI, stamped or not.
+    # Fail closed: if the guard cannot load, a call that names a delete verb is refused rather than allowed.
+    try:
+        import deleteguard
+        _dc, _dm = deleteguard.check(d.get("tool_name", ""), d.get("tool_input") or {}, cwd=d.get("cwd"))
+        if _dc:
+            print(_dm, file=sys.stderr)
+            return 2
+    except Exception as _e:
+        if re.search(r"\b(rm|rmdir|unlink|trash_file)\b|-delete\b", json.dumps(d.get("tool_input") or {}) + d.get("tool_name", "")):
+            print("PREACTION: delete guard crashed (%s); refusing a call that names a delete" % _e, file=sys.stderr)
+            return 2
+        print("PREACTION: delete guard crashed (%s); allowing" % _e, file=sys.stderr)
     # 0.4.16 (O1 step 2): nothing but the PostToolUse ledger hook may write the evidence ledger.
     try:
         import ledger

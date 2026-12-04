@@ -33,6 +33,10 @@ def check(name, cond):
     global ok
     print(("  ok    " if cond else "  FAIL  ") + name); ok = ok and cond
 rc, _ = run("Working on row 3 now.", "s1");            check("ALLOW progress line without a table", rc == 0)
+# serial 51 (O15, OI-0996): the O13 duplicate close was a one-line close naming a bare register id; it must be refused
+# BEFORE display when it goes by SendUserMessage, and the same line with the id's name must pass.
+rc, err = run("OI-0992 is still open.", "s1b");          check("DENY (OI-0996) one-line close with a bare identifier, before display (ID-NAME)", rc == 2 and "ID-NAME" in err)
+rc, _ = run("OI-0992 (replygate not bound to the stamped sha) is still open.", "s1c");  check("ALLOW (OI-0996) the same close with the identifier's name", rc == 0)
 rc, err = run("x " * 300 + "\n\nno table here", "s2");   check("BLOCK (0.3.88, PLAIN_STAMP on) long unstamped text without a table", rc != 0 and "PRECHECK-MISSING" in err)
 rc, err = run("Sonnet run judged 0 items. " * 20, "s2p", "PushNotification");   check("BLOCK (0.3.88) long unstamped PushNotification without a table", rc != 0 and "PRECHECK-MISSING" in err)
 rc, _ = run("Run passed.", "s1p", "PushNotification");   check("ALLOW (0.3.88) short PushNotification under PROGRESS_MAX", rc == 0)
