@@ -17,6 +17,11 @@ authorise a delete. It refuses, with exit 2:
     id, not a path, so the hook cannot tell an AI-folder file from any other, and the field's rule covers every file.
 PROTECTED: ~/Claude (also $HOME/Claude, /Users/<name>/Claude, and device_bash's ~/mnt/Claude), and My Drive/AI
 (the Google Drive for desktop path, and device_bash's ~/mnt/AI).
+Serial 52 (O15 independent review of serial 51): also unwraps bash/sh/zsh -c and eval, ( ) and { } groups,
+if/then bodies, $( ) and backticks, follows cd and pushd chains (cd ~ && rm -rf Claude), expands NAME=value variables,
+reads heredoc bodies fed to a shell or an interpreter (a cat or tee heredoc body is data and is not judged), and adds
+rsync --delete, perl/ruby/node deletes, mv into /dev/null, and case-insensitive paths. Known limits: xargs rm reading its
+list from a file, truncation ('> file', truncate) and a path built at run time are not seen.
 Allowed: deletes elsewhere (rm /tmp/x, the cloud container's /home/claude), renames to "[DELETE] <name>", reads that
 merely mention rm. When deletion is genuinely needed, Claude renames the file with the "[DELETE] " prefix and Rob deletes.
 
@@ -27,22 +32,26 @@ merely mention rm. When deletion is genuinely needed, Claude renames the file wi
 import json, os, re, shlex, subprocess, sys, tempfile
 
 PROT = re.compile(
-    r"(?:(?:~|\$HOME|\$\{HOME\}|/Users/[^/\s\"']+)/Claude(?=/|$|[\s\"';)&|])"
-    r"|(?:^|[\s\"'=(])(?:(?:~|\$HOME|\$\{HOME\}|/[^\s\"']*)/)?mnt/(?:Claude|AI)(?=/|$|[\s\"';)&|])"
-    r"|My(?:\\ |\s|%20)+Drive/AI(?=/|$|[\s\"';)&|]))")
-TRASH = re.compile(r"(?:/\.Trash(?:es)?(?=/|$|[\s\"'])|/Trash(?=/|$|[\s\"'])|\.Trash\b)")
+    r"(?:(?:~|\$HOME|\$\{HOME\}|/Users/[^/\s\"']+)/Claude(?=/|$|[\s\"';)&|}])"
+    r"|(?:^|[\s\"'=(])(?:(?:~|\$HOME|\$\{HOME\}|/[^\s\"']*)/)?mnt/(?:Claude|AI)(?=/|$|[\s\"';)&|}])"
+    r"|My(?:\\ |\s|%20)+Drive/AI(?=/|$|[\s\"';)&|}]))", re.I)   # serial 52: macOS paths are case-insensitive
+TRASH = re.compile(r"(?:/\.Trash(?:es)?(?=/|$|[\s\"'])|/Trash(?=/|$|[\s\"'])|\.Trash\b|(?:^|\s)/dev/null\s*$)")
 DEL_PROGS = {"rm", "rmdir", "unlink", "srm", "shred", "trash", "gio"}
 PY_DEL = re.compile(r"os\.(remove|unlink|rmdir|removedirs)\s*\(|shutil\.rmtree\s*\(|\.unlink\s*\(|\.rmdir\s*\(|send2trash")
+OTHER_DEL = re.compile(r"\bunlink\b|File\.delete|FileUtils\.(rm|remove)|unlinkSync|rmSync|rmdirSync|fs\.(rm|unlink|rmdir)\b|\brmtree\b|remove_tree")
 SHELL_TOOLS = re.compile(r"^(Bash|mcp__remote-devices__device_bash|mcp__remote-devices__Control_your_Mac__osascript|"
                          r"mcp__remote-devices__(Desktop_Commander|plugin_desktop-commander_desktop-commander)__(start_process|interact_with_process))$")
 MOVE_TOOLS = re.compile(r"^mcp__remote-devices__(Desktop_Commander|plugin_desktop-commander_desktop-commander|Filesystem)__move_file$")
 DRIVE_TRASH = re.compile(r"^mcp__Google_Drive__trash_file$")
 COMPOSIO_DEL = re.compile(r"GOOGLEDRIVE_[A-Z_]*(TRASH|DELETE)[A-Z_]*")
-PREFIXES = {"sudo", "env", "command", "nohup", "time", "xargs", "exec", "nice"}
+PREFIXES = {"sudo", "env", "command", "nohup", "time", "xargs", "exec", "nice", "then", "do", "else", "if", "while",
+            "until", "!", "{", "(", "builtin"}
+SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 
 
 def _split(cmd):
-    """Split a command on ; && || | and newlines, outside quotes."""
+    """Split a command on ; && || | & ( ) ` $( and newlines, outside quotes."""
     out, cur, q, i = [], [], None, 0
     while i < len(cmd):
         c = cmd[i]
@@ -56,10 +65,9 @@ def _split(cmd):
             q = c; cur.append(c); i += 1; continue
         if c == "\\" and i + 1 < len(cmd):
             cur.append(cmd[i:i + 2]); i += 2; continue
-        two = cmd[i:i + 2]
-        if two in ("&&", "||"):
+        if cmd[i:i + 2] in ("&&", "||", "$("):
             out.append("".join(cur)); cur = []; i += 2; continue
-        if c in ";|\n":
+        if c in ";|\n&()`":
             out.append("".join(cur)); cur = []; i += 1; continue
         cur.append(c); i += 1
     out.append("".join(cur))
@@ -83,10 +91,30 @@ def _tokens(seg):
 
 def _verb(tokens):
     i = 0
-    while i < len(tokens) and (tokens[i] in PREFIXES or tokens[i].startswith("-") and i > 0 and tokens[i - 1] == "xargs"
+    while i < len(tokens) and (tokens[i] in PREFIXES or tokens[i].startswith("-") and i > 0 and tokens[i - 1] in ("xargs", "sudo", "env")
                                or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tokens[i])):
         i += 1
-    return (os.path.basename(tokens[i]) if i < len(tokens) else ""), tokens[i + 1:]
+    return (os.path.basename(tokens[i].lstrip("({")) if i < len(tokens) else ""), tokens[i + 1:]
+
+
+def _heredocs(cmd):
+    """-> (command with heredoc bodies removed, [(feeding program, body)])."""
+    lines = cmd.split("\n")
+    out, bodies, i = [], [], 0
+    while i < len(lines):
+        ln = lines[i]
+        out.append(ln)
+        m = HEREDOC.search(ln)
+        i += 1
+        if m:
+            delim, body = m.group(2), []
+            while i < len(lines) and lines[i].strip() != delim:
+                body.append(lines[i]); i += 1
+            i += 1
+            head = _tokens(_split(ln.split("<<")[0])[-1])
+            prog = _verb(head)[0] if head else ""
+            bodies.append((prog, "\n".join(body)))
+    return "\n".join(out), bodies
 
 
 def _deletes(seg, tokens):
@@ -104,21 +132,92 @@ def _deletes(seg, tokens):
         return "find -delete"
     if re.search(r"\bxargs\b[^|;&]*\b(rm|rmdir|unlink)\b", seg):
         return "xargs rm"
+    if verb == "rsync" and re.search(r"--delete|--remove-source-files", seg):
+        return "rsync --delete"
     if verb in ("mv", "ditto", "rsync") and TRASH.search(seg):
         return "move to Trash"
     if verb.startswith("python") and PY_DEL.search(seg):
         return "python delete"
-    if verb == "osascript" or verb == "" and "tell application" in seg:
-        if re.search(r"\bdelete\b|\bmove\b[^\n]*\btrash\b", seg, re.I):
-            return "Finder delete"
-    if re.search(r"tell application \"Finder\"[\s\S]*\b(delete|move\b[^\n]*\btrash)\b", seg, re.I):
+    if verb in ("perl", "ruby", "node", "deno", "bun", "php") and OTHER_DEL.search(seg):
+        return verb + " delete"
+    if verb == "osascript" and re.search(r"\bdelete\b|\bmove\b[^\n]*\btrash\b", seg, re.I):
         return "Finder delete"
     return ""
 
 
-def _relative_targets(tokens):
-    verb, rest = _verb(tokens)
-    return [x for x in rest if not x.startswith(("-", "/", "~", "$"))]
+def _resolve(cwd, target):
+    """A best-effort spelling of target relative to cwd, for the PROT test."""
+    target = target.strip("\"'")
+    if not cwd or target.startswith(("/", "~", "$")):
+        return target
+    return cwd.rstrip("/") + "/" + target
+
+
+def _scan(cmd, cwd, depth=0):
+    """-> (reason, where) for the first deleting segment that touches a protected path, else ('', '')."""
+    if depth > 4:
+        return "", ""
+    text, bodies = _heredocs(cmd)
+    for prog, body in bodies:
+        if prog in SHELLS:
+            r = _scan(body, cwd, depth + 1)
+            if r[0]:
+                return r
+        elif prog.startswith("python") or prog in ("perl", "ruby", "node"):
+            for ln in body.split("\n"):
+                if (PY_DEL.search(ln) or OTHER_DEL.search(ln)) and PROT.search(" " + ln):
+                    return prog + " delete", PROT.search(" " + ln).group(0).strip(" \"'=(")
+        # cat, tee and other programs: the body is data, not a command
+    env = {}
+    for seg in _split(text):
+        seg = seg.strip().strip("{}").strip()
+        if not seg:
+            continue
+        toks = [x for x in (y.strip("(){}") for y in _tokens(seg)) if x]
+        if len(toks) == 1:
+            m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", toks[0])
+            if m:   # X=~/Claude; rm $X/x
+                env[m.group(1)] = m.group(2)
+                continue
+        if env:
+            seg = re.sub(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?", lambda m: env.get(m.group(1), m.group(0)), seg)
+            toks = [x for x in (y.strip("(){}") for y in _tokens(seg)) if x]
+        verb, rest = _verb(toks)
+        if verb in ("cd", "pushd"):
+            tgt = rest[0] if rest else "~"
+            if tgt in ("~", "$HOME"):
+                cwd = "~"
+            elif tgt.startswith(("/", "~", "$")) or cwd:
+                cwd = _resolve(cwd, tgt)
+            else:
+                cwd = None
+            continue
+        if verb in SHELLS or verb == "eval":
+            inner = " ".join(rest) if verb == "eval" else None
+            if verb in SHELLS:
+                for j, a in enumerate(rest):
+                    if a.startswith("-") and "c" in a[1:] and j + 1 < len(rest):
+                        inner = rest[j + 1]; break
+            if inner:
+                r = _scan(inner, cwd, depth + 1)
+                if r[0]:
+                    return r
+            continue
+        why = _deletes(seg, toks)
+        if not why:
+            continue
+        m = PROT.search(" " + seg)
+        if not m and "xargs" in toks[:3]:
+            m = PROT.search(" " + text)   # 'ls ~/Claude/x | xargs rm': the path is in the pipe's first half
+        if m:
+            return why, m.group(0).strip(" \"'=(")
+        for tg in [x for x in rest if not x.startswith("-")]:
+            full = _resolve(cwd, tg)
+            if PROT.search(" " + full):
+                return why, full
+        if verb == "git" and cwd and PROT.search(" " + cwd) and not re.search(r"-C\s", seg):
+            return why, cwd
+    return "", ""
 
 
 def check(tool, tinput, cwd=None):
@@ -132,7 +231,7 @@ def check(tool, tinput, cwd=None):
     if MOVE_TOOLS.match(tool):
         src = str(t.get("source") or t.get("src") or "")
         dst = str(t.get("destination") or t.get("dest") or "")
-        if PROT.search(src) and TRASH.search(dst):
+        if PROT.search(" " + src) and TRASH.search(dst):
             return 2, _msg(tool, "move to Trash", src)
         return 0, ""
     if not SHELL_TOOLS.match(tool):
@@ -141,30 +240,12 @@ def check(tool, tinput, cwd=None):
     if not cmd:
         return 0, ""
     if tool.endswith("osascript"):
-        if PROT.search(cmd) and re.search(r"\bdelete\b|\bmove\b[^\n]*\btrash\b", cmd, re.I):
-            return 2, _msg(tool, "Finder delete", PROT.search(cmd).group(0).strip())
+        if PROT.search(" " + cmd) and re.search(r"\bdelete\b|\bmove\b[^\n]*\btrash\b", cmd, re.I):
+            return 2, _msg(tool, "Finder delete", PROT.search(" " + cmd).group(0).strip(" \"'=("))
         return 0, ""
-    in_prot = bool(cwd and PROT.search(" " + str(cwd)))
-    for seg in _split(cmd):
-        if not seg.strip():
-            continue
-        toks = _tokens(seg)
-        verb, rest = _verb(toks)
-        if verb == "cd":
-            in_prot = bool(rest and PROT.search(" " + rest[0]))
-            continue
-        why = _deletes(seg, toks)
-        if not why:
-            continue
-        m = PROT.search(seg)
-        if not m and "xargs" in toks[:3]:
-            m = PROT.search(cmd)   # 'ls ~/Claude/x | xargs rm': the path is in the pipe's first half
-        if not m and "git" in toks[:1]:
-            m = PROT.search(" " + str(cwd or "")) if not re.search(r"-C\s", seg) else None
-        if m:
-            return 2, _msg(tool, why, m.group(0).strip(" \"'=("))
-        if in_prot and _relative_targets(toks):
-            return 2, _msg(tool, why, "a relative path inside a protected folder")
+    why, where = _scan(cmd, str(cwd) if cwd else None)
+    if why:
+        return 2, _msg(tool, why, where)
     return 0, ""
 
 
@@ -222,6 +303,32 @@ def selftest():
     t("REFUSE Composio GOOGLEDRIVE_TRASH_FILE", check("mcp__Composio_for_u__COMPOSIO_MULTI_EXECUTE_TOOL", {"tools": [{"tool_slug": "GOOGLEDRIVE_TRASH_FILE"}]})[0], 2)
     t("REFUSE osascript Finder delete of a ~/Claude file",
       check("mcp__remote-devices__Control_your_Mac__osascript", {"script": 'tell application "Finder" to delete POSIX file "/Users/robk/Claude/x"'})[0], 2)
+    # serial 52: the independent reviewer's bypasses of serial 51 (O15), each must now refuse
+    t("REFUSE (52) bash -c wrapper", rc(DC, "bash -c 'rm ~/Claude/x'"), 2)
+    t("REFUSE (52) bash -lc wrapper with rm -rf", rc("Bash", "bash -lc 'rm -rf ~/Claude/x'"), 2)
+    t("REFUSE (52) eval wrapper", rc(DC, "eval 'rm ~/Claude/x'"), 2)
+    t("REFUSE (52) device_bash sh -c wrapper", rc(DB, "sh -c 'rm $HOME/mnt/Claude/x'"), 2)
+    t("REFUSE (52) subshell group", rc(DC, "(rm ~/Claude/x)"), 2)
+    t("REFUSE (52) brace group", rc(DC, "{ rm ~/Claude/x; }"), 2)
+    t("REFUSE (52) if/then body", rc(DC, "if true; then rm ~/Claude/x; fi"), 2)
+    t("REFUSE (52) cd inside a subshell", rc(DC, "(cd ~/Claude && rm x)"), 2)
+    t("REFUSE (52) cd ~ then rm -rf Claude", rc(DC, "cd ~ && rm -rf Claude"), 2)
+    t("REFUSE (52) cd ~ then rm Claude/x", rc(DC, "cd ~ && rm Claude/x"), 2)
+    t("REFUSE (52) two cds deep", rc(DC, "cd ~/Claude && cd sub && rm x"), 2)
+    t("REFUSE (52) pushd", rc(DC, "pushd ~/Claude && rm x"), 2)
+    t("REFUSE (52) a variable holding the path", rc(DC, "X=~/Claude; rm $X/x"), 2)
+    t("REFUSE (52) rsync --delete into ~/Claude", rc(DC, "rsync -a --delete /tmp/e/ ~/Claude/"), 2)
+    t("REFUSE (52) perl unlink", rc(DC, "perl -e 'unlink glob(\"/Users/robk/Claude/*\")'"), 2)
+    t("REFUSE (52) node unlinkSync", rc(DC, "node -e \"require('fs').unlinkSync('/Users/robk/Claude/x')\""), 2)
+    t("REFUSE (52) mv into /dev/null", rc(DC, "mv ~/Claude/x /dev/null"), 2)
+    t("REFUSE (52) lower-case ~/claude (macOS is case-insensitive)", rc(DC, "rm ~/claude/x"), 2)
+    t("REFUSE (52) command substitution", rc(DC, "echo $(rm ~/Claude/x)"), 2)
+    t("REFUSE (52) a python heredoc that deletes", rc(DC, "python3 - <<'EOF'\nimport os\nos.remove('/Users/robk/Claude/x')\nEOF"), 2)
+    t("REFUSE (52) a bash heredoc that deletes", rc(DC, "bash <<'EOF'\nrm ~/Claude/x\nEOF"), 2)
+    t("ALLOW (52) a cat heredoc whose body only mentions a delete", rc("Bash", "cat > /tmp/f.txt <<'EOF'\nrm ~/Claude/x\nls ~/Claude | xargs rm\nEOF"), 0)
+    t("ALLOW (52) a python heredoc that only prints text naming a delete", rc(DC, "python3 - <<'EOF'\nprint('ls ~/Claude | xargs rm')\nEOF"), 0)
+    t("ALLOW (52) cd ~ then rm -rf a scratch folder elsewhere", rc(DC, "cd ~ && rm -rf Downloads/scratch"), 0)
+    t("ALLOW (52) bash -c with a /tmp delete", rc(DC, "bash -c 'rm -rf /tmp/x'"), 0)
     t("ALLOW rm /tmp/x", rc(DC, "rm /tmp/x"), 0)
     t("ALLOW rm -rf in the cloud container (/home/claude)", rc("Bash", "rm -rf /home/claude/o15-scratch"), 0)
     t("ALLOW a read that mentions rm (grep rm ~/Claude/f)", rc(DC, "grep -n rm ~/Claude/Improving-my-Claude/INTAKE.md"), 0)

@@ -1,7 +1,7 @@
 {
  "files": {
   ".claude-plugin/plugin.json": "4a14b857d1b7fe4afd535646ab9717d9ec8ee1570483c84e1c3d67bad7c4626f",
-  "CORE-RELEASE.txt": "0c42e0246a8fff3da5a07800ec8fada4c4b2c0bad83409df8809d4d802c309f2",
+  "CORE-RELEASE.txt": "48ba18518ab7dc205867f4ddf769bb9685ba3855b5126c0156fe796970b92aa3",
   "checker/.jargon-terms.tsv": "5ba32fb081a60d0d79e827317671edb202a677686004a42f7a262638af3cc412",
   "checker/.sent-mismatch-ack.tsv": "7ed8ce5da018d042da79c056598dd2b9477f59beb1ec171814540c1bf24dd6ee",
   "checker/acronym_check.py": "a6886d54e0ada7f2c1b7e0cd81f1db83b4a96d948b3741ed1297ed646b708184",
@@ -132,7 +132,7 @@
   "checker/waivers.txt": "6e9b2198c01d2de17394fb943550dc0cb9c9911e5a1d2faa54c6292e8b74a786",
   "hooks/agentguard.py": "827e4ace54049f80041dda02d9c6991b88a0068f75a7dd7b0fc0f8e1228d60b8",
   "hooks/approvalledger.py": "6ab384d2f80cbced14544d6d58056d2f7a350f465f0ece49fe14b01b1926478e",
-  "hooks/deleteguard.py": "a730297baf55b236843cd5804ada6a3e8b2353f8a20291a6e8682547b5dd878b",
+  "hooks/deleteguard.py": "e45c0383db7d4825da00be22f02790a42aa1a681d9441e6f2cc9e24064343600",
   "hooks/editlogguard.py": "9063252afcd532ec10f6f06efdc3a5b3b763de0f8ec71ad5eabf5ea305279c44",
   "hooks/gate.py": "76cc00a0bee6f437f67399f98bf5a0de384c0be64f4773a5aea94fb699fd8762",
   "hooks/guardguard.py": "0360b2a9b4b2827d7155421677436de2892e75b89f57d6dd1bc0ab2166391458",
@@ -143,6 +143,6 @@
   "hooks/reviewer-rubric.txt": "d4f55fd0e301977d65de457ba6adae76e6c82b1649745a0512a211f40ef8cbf8",
   "hooks/reviewpanel.py": "d330db1faa5d2355c2fa66fc863d21387142904966cac979913978be143548cc"
  },
- "serial": 51,
- "version": "0.4.49"
+ "serial": 52,
+ "version": "0.4.50"
 }
