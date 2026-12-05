@@ -222,11 +222,27 @@ def guard(tool, tinput):
     return 0, "not the ledger"
 
 
+def response_of(d):
+    """What goes in out= for one hook payload.
+    serial 57 (O18, OI-1058): a call the auto-mode classifier refuses never reaches PostToolUse, and a call that fails
+    (a Bash exit other than 0, for one) fires PostToolUseFailure instead, so neither left a line (measured 2026-12-04:
+    chat 339b7bc6 had no line for two refused Composio calls; this O18 session had none for a Bash `exit 3`).
+    hooks.json now also runs this hook on PermissionDenied (payload field `reason`) and PostToolUseFailure (`error`,
+    `is_interrupt`), field names read from Claude Code 2.1.337's own hook dispatch. The line names the event first, so
+    a reviewer can cite a refusal or a failure as what it was."""
+    ev = d.get("hook_event_name") or ""
+    if ev == "PermissionDenied":
+        return "PermissionDenied: %s" % (d.get("reason") or "(no reason given)")
+    if ev == "PostToolUseFailure":
+        return "PostToolUseFailure%s: %s" % (" (interrupted)" if d.get("is_interrupt") else "", _flat(d.get("error")) or "(no error text)")
+    return d.get("tool_response", d.get("tool_output"))
+
+
 def hook():
     try:
         d = json.load(sys.stdin)
         append(d.get("session_id") or os.environ.get("CLAUDE_SESSION_ID") or "", d.get("tool_name", ""),
-               d.get("tool_input"), d.get("tool_response", d.get("tool_output")), d.get("tool_use_id", ""))
+               d.get("tool_input"), response_of(d), d.get("tool_use_id", ""))
     except Exception as e:
         try:
             os.makedirs(DIR, exist_ok=True)
@@ -320,6 +336,31 @@ def selftest():
     t("O6 OI-0817 GUARD allows grep a\\|b on the ledger", guard("Bash", {"command": "grep -n 'REC\\|DECISION' %s/evidence.log" % _R})[0], 0)
     t("O6 OI-0817 GUARD allows grep with a session-id variable", guard("Bash", {"command": "S=abc; grep -c x ~/.claude/imc-evidence/$S/evidence.log"})[0], 0)
     t("O6 MUTATION a real pipe into a writer is still refused", guard("Bash", {"command": "grep x %s/evidence.log | tee -a %s/evidence.log" % (_R, _R)})[0], 2)
+    # serial 57 (O18, OI-1058): drive hook() itself through stdin with the two payload shapes Claude Code 2.1.337 sends.
+    import io
+    def via_hook(payload):
+        old = sys.stdin
+        sys.stdin = io.StringIO(json.dumps(payload))
+        try:
+            hook()
+        finally:
+            sys.stdin = old
+        return open(path(payload["session_id"])).read().splitlines()[-1]
+    S2 = "self-2"
+    ln = via_hook({"session_id": S2, "hook_event_name": "PermissionDenied", "tool_name": "mcp__x__GITHUB_CREATE_A_REFERENCE",
+                   "tool_input": {"ref": "refs/heads/probe"}, "tool_use_id": "toolu_D", "reason": "auto-mode classifier: push to a shared repository"})
+    t("O18 a PermissionDenied payload writes a line naming the tool", ln.split("\t")[2], "mcp__x__GITHUB_CREATE_A_REFERENCE")
+    t("O18 that line's out= carries the denial text", "out=PermissionDenied: auto-mode classifier: push to a shared repository" in ln, True)
+    ln = via_hook({"session_id": S2, "hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "tool_input": {"command": "exit 3"},
+                   "tool_use_id": "toolu_E", "error": "Exit code 3\nmarker", "is_interrupt": False})
+    t("O18 a PostToolUseFailure payload writes a line with its error", "out=PostToolUseFailure: Exit code 3\\nmarker" in ln, True)
+    ln = via_hook({"session_id": S2, "hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "tool_input": {"command": "sleep 9"},
+                   "tool_use_id": "toolu_F", "error": "Interrupted", "is_interrupt": True})
+    t("O18 an interrupted failure says so", "out=PostToolUseFailure (interrupted): Interrupted" in ln, True)
+    ln = via_hook({"session_id": S2, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"},
+                   "tool_use_id": "toolu_G", "tool_response": {"stdout": "a.txt"}})
+    t("O18 a PostToolUse payload is logged as before", ln.split("\t")[6], "out=a.txt")
+    t("O18 the mixed-event ledger verifies clean", verify(path(S2))[1], [])
     out = export(S, os.path.join(DIR, "exp"))
     t("export copy verifies with the exported key", verify(out, os.path.join(DIR, "exp", ".ledger-key"))[1], [])
     print("ALL CONTROLS PASSED" if all(res) else "A CONTROL FAILED")

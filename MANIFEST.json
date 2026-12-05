@@ -1,7 +1,7 @@
 {
  "files": {
   ".claude-plugin/plugin.json": "4a14b857d1b7fe4afd535646ab9717d9ec8ee1570483c84e1c3d67bad7c4626f",
-  "CORE-RELEASE.txt": "f144b9d40d0f24e5b95a08a0a5b7b87d3f0dc8563631b0f93b6538a2f901b36f",
+  "CORE-RELEASE.txt": "bfbbbd26f8efd6c489ac00d2a3bf4e68e24eced95b333df0afe02e5414856f4c",
   "checker/.jargon-terms.tsv": "5ba32fb081a60d0d79e827317671edb202a677686004a42f7a262638af3cc412",
   "checker/.sent-mismatch-ack.tsv": "7ed8ce5da018d042da79c056598dd2b9477f59beb1ec171814540c1bf24dd6ee",
   "checker/acronym_check.py": "a6886d54e0ada7f2c1b7e0cd81f1db83b4a96d948b3741ed1297ed646b708184",
@@ -140,12 +140,12 @@
   "hooks/gate.py": "d7f4dfc19ea76264f8b2e01f5e6a53257ab0ba1f309a5d3933e3014975343b6c",
   "hooks/guardguard.py": "0360b2a9b4b2827d7155421677436de2892e75b89f57d6dd1bc0ab2166391458",
   "hooks/intakeguard.py": "45175977a622f0eebfdc6637c4fb86f7c8e971ba7cecbc68ac78bb1a34b1d2dc",
-  "hooks/ledger.py": "ebda0063451900897fbdb83725de97d072e27b114a22d1fb46fdc0b305c5a7ae",
+  "hooks/ledger.py": "b0831fa512432e2cb226b465ab8554c36ede2fe70759784f2202376db6219692",
   "hooks/preaction.py": "5cef4944744450c940914a26bcd6246026131b85bc34a11cae47cfff83ed3d5f",
   "hooks/releaselock.py": "8efd2a75bc97837ce962d7cce02c6d19afc61ffb6ea3cc472b2813a2fa1dca24",
   "hooks/reviewer-rubric.txt": "c7fcf873ee9e2f2eb8d3ebebd0f8e95d7c6dd91f69bced48904a2b4e134bb764",
   "hooks/reviewpanel.py": "d330db1faa5d2355c2fa66fc863d21387142904966cac979913978be143548cc"
  },
- "serial": 56,
- "version": "0.4.54"
+ "serial": 57,
+ "version": "0.4.55"
 }
