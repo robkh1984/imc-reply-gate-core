@@ -198,6 +198,29 @@ NOOP_RE = re.compile(r"^\s*\**\s*(none|nothing\b|no change|n/?a|-|—)\s*\**\s*\
 DECISION_RE = re.compile(r"^\s*\**\s*DECISION\s*:", re.I)
 DECISION_RECO_RE = re.compile(r"^\s*\**\s*(?:Recommended|Recommendation|RECOMMEND)\s*:", re.I)
 DECISION_NORECO_RE = re.compile(r"^\s*\**\s*No recommendation\s*:", re.I)
+# Serial 54 (O17, OI-1044, Rob 2026-12-04 19:06 PST: "WHY ARE THERE NO RECOMMENDATIONS AGAIN??? FILE THIS AS A BUG.";
+# recurrence of OI-0851 and OI-0853). A cited reason was enough, so six rows relayed from task reports passed with
+# 'No recommendation:' and an intent reason while nobody measured what could be measured. The sentence now names the
+# measurement it tried (NORECO_TRIED, not negated) AND why that measurement cannot rank the choices (NORECO_RANK).
+NORECO_TRIED = re.compile(r"\b(?:tried|measured|backtest(?:ed|s)?|ran|re-?ran|tested|compared|counted|scored|replayed|"
+                          r"diffed|timed|sampled|simulated)\b", re.I)
+NORECO_NEG = re.compile(r"\b(?:not|never|no|none|nothing|neither|nor|cannot|can't|could not|couldn't|be|been|was|were|is|are|"
+                        r"unless|if|would|will|should|could|\w+n[\u2019']t)\W+(?:\w+\W+){0,2}$", re.I)
+NORECO_NULL = re.compile(r"^\W*(?:\w+\W+){0,1}(?:nothing|none|no\b|neither|zero|nor)\b", re.I)  # 'tried nothing', 'measured no ...'
+NORECO_RANK = re.compile(r"\b(?:cannot|can't|could not|couldn't|does not|doesn't|did not|didn't|fails? to|failed to|unable to)\s+"
+                         r"(?:rank|separate|distinguish|order|split|tell apart|choose between|pick between)\b|"
+                         r"\b(?:tie[sd]?|tied|identical|equal(?:ly)?|indistinguishable|same (?:result|score|count|outcome|output)s?)\b|"
+                         r"\b(?:both|all|every|each) (?:\w+ ){0,2}(?:pass|fail)(?:es|ed|s)?\b|\bno (?:choice|option|candidate) (?:passes|fails)\b|"
+                         r"\bneither (?:\w+ ){0,2}(?:passes|fails)\b", re.I)
+
+
+def norec_measured(sentence):
+    """Serial 54: True when a 'No recommendation:' sentence names a measurement it tried (not negated, so 'which no
+    run can be measured' does not count) and a reason that measurement cannot rank the choices."""
+    sentence = DECISION_NORECO_RE.sub("", sentence, count=1)  # the label's own 'No' is not a negation
+    tried = any(not NORECO_NEG.search(sentence[:m.start()]) and not NORECO_NULL.search(sentence[m.end():])
+                for m in NORECO_TRIED.finditer(sentence))
+    return tried and bool(NORECO_RANK.search(sentence))
 DECISION_CHOICES_RE = re.compile(r"\b(choices?|options?)\b|\(a\)[\s\S]*\(b\)", re.I)
 DECISION_LEAN_RE = re.compile(r"\b(lean(?:s|ing)?|i recommend|recommend(?:s|ed)?|suggest(?:s|ed)?|prefer(?:s|red|able)?|"
                               r"should|go with|approve it|my pick|best option|i would|i'd)\b", re.I)
@@ -357,6 +380,12 @@ def evidence_fails(text, log=None):
                             "line (Rob 2026-12-03, OI-0995; OI-0853): cite the line that shows why no run can support a "
                             "choice - the read of the governing text, or the run that shows no choice passes - or write "
                             "'Recommended: (x) because <result> (evidence.log Ln).'" % rid))
+            elif norec and not norec_measured(norec[0]):
+                out.append(("DECISION-NO-RECO", "row %s says 'No recommendation:' but does not name the measurement it tried "
+                            "and why that measurement cannot rank the choices (Rob 2026-12-04, OI-1044; OI-0851, OI-0853). "
+                            "Measure what can be measured, then write 'Recommended: (x) because <result> (evidence.log Ln).', "
+                            "or 'No recommendation: tried <measurement> (evidence.log Ln); it cannot rank the choices because "
+                            "<both pass / tie / ...>.'" % rid))
             elif not norec:
                 out.append(("DECISION-NO-RECO", "row %s gives choices but no recommendation (Rob 2026-11-29: 'These are "
                             "not recommendations. These are options'): add 'Recommended: (x) because <measured basis> "

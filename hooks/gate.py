@@ -224,6 +224,124 @@ ROB_REASON = re.compile(
     r"credential|password|sign[- ]in|physical", re.I)
 
 
+# Serial 54 (O17, OI-1042 and OI-1046, Rob 2026-12-04 14:23 and 19:31 PST: "Why is there no next steps table
+# here??? File it as a bug!"). FUTURE_WAIT refused every time wait, so a real handoff to a scheduled task (a one-shot
+# that checks a run after it fires) could not be written as a row, and the only stampable draft was an empty table.
+# One form now passes: 'BLOCKED: waits until <ISO 8601 time with zone> (<scheduled task id>)', when the time is still
+# ahead and this session's hook-written evidence.log holds a scheduling call (create_trigger, send_later,
+# update_trigger, list_triggers, get_trigger) whose output names that id and shows no failure. A bare date, a past
+# time, an id no scheduling call returned, or no readable ledger is still refused, so a wait cannot be invented.
+SCHED_WAIT = re.compile(r"\bwaits until\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2}))"
+                        r"\s*\(\s*(trig_[A-Za-z0-9]{6,})\s*\)")
+SCHED_TOOL = re.compile(r"(?:create_trigger|send_later|update_trigger|list_triggers|get_trigger)\b")
+SCHED_DEAD = re.compile(r'"enabled\\?"\s*:\s*false|"ended_reason\\?"\s*:\s*\\?"(?!\\?")|"error\\?"\s*:\s*(?!null\b)', re.I)
+SCHED_LIVE = re.compile(r'"enabled\\?"\s*:\s*true', re.I)
+LEDGER_CUT = re.compile(r" \[\.\.\.\d+ chars\.\.\.\] ")
+SCHED_FIRE = re.compile(r'"(?:run_once_at|fire_at|next_run(?:_at)?|next_fire(?:_at)?|run_at|scheduled_for|at)\\?"\s*:\s*\\?"(' +
+                        r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)")
+
+
+def _enclosing_object(out, i, j):
+    """Serial 54 review round 2: the span of the JSON object that encloses out[i:j], skipping nested objects on
+    either side; None when the braces do not balance (cut or non-JSON output)."""
+    d, a = 0, None
+    for x in range(i - 1, -1, -1):
+        c = out[x]
+        if c == "}":
+            d += 1
+        elif c == "{":
+            if d == 0:
+                a = x
+                break
+            d -= 1
+    if a is None:
+        return None
+    d = 0
+    for x in range(j, len(out)):
+        c = out[x]
+        if c == "{":
+            d += 1
+        elif c == "}":
+            if d == 0:
+                return a, x + 1
+            d -= 1
+    return None
+SCHED_SLACK = 600  # seconds between the stated wait and the time the scheduling call returned
+
+
+def _ledger_lines():
+    """Every line of this session's evidence.log, or None when no ledger can be read."""
+    try:
+        import sys as _s, os as _o
+        _s.path.insert(0, _o.path.join(_o.path.dirname(_o.path.dirname(_o.path.abspath(__file__))), "checker"))
+        import sixcol as _sc
+        lp = _sc.evidence_log_path()
+        if not lp or not _o.path.isfile(lp):
+            return None
+        return open(lp, encoding="utf-8", errors="replace").read().splitlines()
+    except Exception:
+        return None
+
+
+def _iso(t):
+    try:
+        d = datetime.datetime.fromisoformat(t.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=datetime.timezone.utc)
+
+
+def scheduled_wait_ok(reason, now=None):
+    """Serial 54: True when the reason is 'waits until <future ISO time> (trig_...)' and a scheduling call in this
+    session's evidence.log returned that id as an id value ("trigger_id" or "id"), live (not enabled:false, no
+    ended_reason, no error key in its object), with a fire time within SCHED_SLACK seconds of the stated time.
+    Review of serial 54 draft (reviewer a98e827f): an id matched anywhere in the output, an unchecked time, a fired
+    one-shot and a word like 'Error' in the task's own name or prompt were the four gaps this closes."""
+    m = SCHED_WAIT.search(reason or "")
+    if not m:
+        return False
+    t = _iso(m.group(1))
+    if not t or t <= (now or datetime.datetime.now(datetime.timezone.utc)):
+        return False
+    tid = m.group(2)
+    key = re.compile(r'"(?:trigger_id|id)\\?"\s*:\s*\\?"' + re.escape(tid) + r'(?![A-Za-z0-9_-])')
+    for ln in _ledger_lines() or []:
+        f = ln.split("\t")
+        if len(f) < 3 or not SCHED_TOOL.search(f[2]):
+            continue
+        out = ln.split("\tout=", 1)[1] if "\tout=" in ln else ""
+        # review round 2: a failed call that echoes its input ('Error: invalid. input={...}') is refused by the
+        # text before its first JSON value; text inside a trigger (its name, its prompt) is not read for failure words.
+        first = min([x for x in (out.find("{"), out.find("[")) if x >= 0] or [len(out)])
+        if _LEDGER_FAIL.search(out[:first]):
+            continue
+        for k in key.finditer(out):
+            span = _enclosing_object(out, k.start(), k.end())
+            if not span:
+                # measured live 2026-12-04 19:50 PST (this session, evidence.log line 71): ledger.py keeps the first 700
+                # and last 300 characters, so a real trigger object is cut at ' [...N chars...] '. Read its head up to
+                # the cut, and require "enabled":true there, so a cut cannot hide a dead trigger.
+                cut = LEDGER_CUT.search(out, k.end())
+                d, a = 0, None
+                for x in range(k.start() - 1, -1, -1):
+                    if out[x] == "}":
+                        d += 1
+                    elif out[x] == "{":
+                        if d == 0:
+                            a = x
+                            break
+                        d -= 1
+                if a is None or not cut:
+                    continue
+                span = (a, cut.start())
+            win = out[span[0]:span[1]]
+            if SCHED_DEAD.search(win) or not SCHED_LIVE.search(win):
+                continue
+            if any(_iso(x) and abs((_iso(x) - t).total_seconds()) <= SCHED_SLACK for x in SCHED_FIRE.findall(win)):
+                return True
+    return False
+
+
 def blocked_ok(line):
     """True when the line carries BLOCKED: with a real reason."""
     m = BLOCKED_TAG.search(line)
@@ -232,6 +350,8 @@ def blocked_ok(line):
     reason = m.group(1).split("|")[0]  # serial 40: the reason ends at its table cell, not the line (reviewer gap 12)
     if SELF_ADMITTED.search(reason) and not FAILED_CALL.search(reason):
         return False
+    if scheduled_wait_ok(reason):  # serial 54 (O17, OI-1042)
+        return True
     if FUTURE_WAIT.search(reason) and not FAILED_CALL.search(reason) and not ROB_REASON.search(reason):
         return False
     return not HOLLOW.match(reason) and bool(REAL_REASON.search(reason))
@@ -906,6 +1026,8 @@ def _claude_blocker_ok(cell, owners, recs=None):
     if not m:
         return False
     reason = m.group(1).split("|")[0]
+    if scheduled_wait_ok(reason):  # serial 54 (O17, OI-1042): a wait on a scheduled task this session created
+        return True
     for rn in re.findall(r"\brow\s+(\d+)\b", reason, re.I):
         o = _owner_norm(owners.get(rn, ""))
         # serial 41: the Rob row it waits on must be a decision for Rob (opens DECISION:), not any Rob-owned row
@@ -958,8 +1080,57 @@ def claude_row_runnable_fails(text):
             continue
         out.append(("CLAUDE-ROW-RUNNABLE", "row %s is owned by Claude ('%s'), so the work is runnable now and the reply stops with it undone. "
                     "Run it and report the result, or write BLOCKED: naming a Rob-owned row of this table ('row N') or citing the "
-                    "evidence.log line of the call that failed ('evidence.log L12'); a wait for a run, a date or a word like "
-                    "missing is not a blocker." % (c[0], c[2][:80])))
+                    "evidence.log line of the call that failed ('evidence.log L12'), or 'BLOCKED: waits until <ISO time> "
+                    "(<scheduled task id>)' for a scheduled task this session created; any other wait for a run, a date "
+                    "or a word like missing is not a blocker." % (c[0], c[2][:80])))
+    return out
+
+
+ALL_DONE_LINE = re.compile(r"^\s*ALL OBJECTIVES DONE:\s*(\S.*)$")
+
+
+def all_done_present(text):
+    """Serial 54: an 'ALL OBJECTIVES DONE:' line outside code fences whose evidence has 40+ non-space characters
+    (review of the serial 54 draft: trailing spaces and a fenced line each waived EMPTY-TABLE)."""
+    fence = False
+    for ln in text.split("\n"):
+        if ln.strip().startswith(("```", "~~~")):
+            fence = not fence
+            continue
+        m = None if fence else ALL_DONE_LINE.match(ln)
+        if m and len(re.sub(r"\s", "", m.group(1))) >= 40:
+            return True
+    return False
+
+
+def empty_table_fails(text):
+    """Serial 54 (O17, OI-1042 and OI-1046, Rob 2026-12-04 14:23 PST 'Why is there no next steps table here???' and
+    19:31 PST 'WHY IS THERE NO NEXT STEPS TABLE AGAIN???'): a next-steps table header with no data row was taken as
+    the required table, and precheck stamped two header-only drafts (ae5d54f8afe800cd, 1768b29b961987a3). A table
+    with zero rows fails EMPTY-TABLE unless the reply carries 'ALL OBJECTIVES DONE: <40+ characters of evidence>'."""
+    if all_done_present(text):
+        return []
+    out, lines, fence = [], text.split("\n"), False
+    for i, ln in enumerate(lines):
+        if ln.strip().startswith(("```", "~~~")):
+            fence = not fence
+            continue
+        if fence or not NEXT_STEPS_HEADER.match(ln.strip()):
+            continue
+        data = 0
+        for nxt in lines[i + 1:]:
+            st = nxt.strip()
+            if not st.startswith("|"):
+                break
+            cc = [x.strip() for x in st.strip("|").split("|")]
+            if all(re.match(r"^:?-{3,}:?$", x) for x in cc if x) or not any(cc):
+                continue
+            data += 1
+        if data == 0:
+            out.append(("EMPTY-TABLE", "line %d: the next-steps table has a header and no rows. A header is not a table: list "
+                        "the open work, the next session or the next run as rows (a wait on a scheduled task is 'BLOCKED: "
+                        "waits until <ISO time> (<scheduled task id>)'), or, when every objective is done, drop the table and "
+                        "write 'ALL OBJECTIVES DONE: <the call and result>' (OI-1042)." % (i + 1)))
     return out
 
 
@@ -968,7 +1139,7 @@ def table_row_fails(text):
     checks, so precheck lacked one_decision_fails and exception_fails and stamped a reply the Stop hook then blocked
     on ONE-DECISION (measured 2026-11-25, stamp c4aa6eed92de76ea). Both now call this one list."""
     return (table_start_fails(text) + rob_owns_work_fails(text) + one_decision_fails(text) + exception_fails(text)
-            + claude_row_runnable_fails(text))
+            + claude_row_runnable_fails(text) + empty_table_fails(text))
 
 def exception_fails(text):
     """0.3.2 EXCEPTION-REJECTED (Rob 2026-10-23, 'I don't like exceptions'): a next-steps row whose Action or

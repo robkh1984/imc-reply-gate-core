@@ -32,7 +32,7 @@ cases = [
     ("no choices", row("Rob", GOOD.split(" Choices:")[0] + " Recommended: (a), because the copy applies (evidence.log L3)."), {"DECISION-ROW"}),
     ("O6b Rob 2026-11-29: options only, no recommendation", row("Rob", OPTIONS_ONLY), {"DECISION-NO-RECO"}),
     ("O6b Recommended: sentence with no evidence.log line", row("Rob", OPTIONS_ONLY + " Recommended: (a), because it is simpler."), {"DECISION-LEAN"}),
-    ("O6b No recommendation: with its reason passes", row("Rob", OPTIONS_ONLY + " No recommendation: both choices rest on your intent, which no run can measure (evidence.log L3)."), set()),
+    ("O6b intent reason, cited: passed serial 53, O17 OI-1044 now fails (no measurement tried)", row("Rob", OPTIONS_ONLY + " No recommendation: both choices rest on your intent, which no run can measure (evidence.log L3)."), {"DECISION-NO-RECO"}),
     ("O14 OI-0995 uncited intent reason now fails", row("Rob", OPTIONS_ONLY + " No recommendation: both choices rest on your intent, which no run can measure."), {"DECISION-NO-RECO"}),
     ("DECISION owned by Claude", row("Claude", GOOD), {"DECISION-ROW"}),
     ("non-DECISION Rob action with no cited run", row("Rob", "Approve the staged edit."), {"REC-NO-EVIDENCE"}),
@@ -53,9 +53,9 @@ cases = [
     ("O8 OI-0853 measured counts with 'No recommendation: the figure is your choice'",
      row("Rob", CAP_KNOWN + " No recommendation: the figure is your choice to make.", rid="1 (Laptop file-count cap)"),
      {"DECISION-NO-RECO"}),
-    ("O8 OI-0853 CONTROL numbers only in the choices, reason is intent: passes",
+    ("O8 OI-0853 numbers only in the choices, intent reason: O17 OI-1044 now fails (no measurement tried)",
      row("Rob", OPTIONS_ONLY.replace("(a) apply it, (b) leave the row as it is", "(a) cap 1,260 files, (b) cap 1,500 files")
-         + " No recommendation: both caps rest on how much clutter you accept, which no run can measure (evidence.log L3)."), set()),
+         + " No recommendation: both caps rest on how much clutter you accept, which no run can measure (evidence.log L3)."), {"DECISION-NO-RECO"}),
     ("O8 OI-0853 CONTROL measured counts with a cited Recommended: sentence passes",
      row("Rob", CAP_KNOWN + " Recommended: (a), because the 7-day backtest keeps the count under it (evidence.log L3).",
          rid="1 (Laptop file-count cap)"), set()),
@@ -66,7 +66,8 @@ cases = [
     # fact are spelled out. Same fact, same uncited reason: both fail; both pass once the reason cites a line.
     ("O14 OI-0995 digits, uncited reason", row("Rob", CAP_KNOWN + " No recommendation: the figure is your choice to make."), {"DECISION-NO-RECO"}),
     ("O14 OI-0995 same fact without digits, uncited reason", row("Rob", CAP_KNOWN.replace("412 files in the last 7 days and 1,180", "some files this week and more").replace("cap 1,260 files, (b) cap 1,500 files", "a lower cap, (b) a higher cap") + " No recommendation: the figure is your choice to make."), {"DECISION-NO-RECO"}),
-    ("O14 OI-0995 CONTROL same fact without digits, cited reason passes", row("Rob", CAP_KNOWN.replace("412 files in the last 7 days and 1,180", "some files this week and more").replace("cap 1,260 files, (b) cap 1,500 files", "a lower cap, (b) a higher cap") + " No recommendation: the read of both caps shows the choice is your clutter tolerance (evidence.log L3)."), set()),
+    ("O14 OI-0995 same fact without digits, cited intent reason: O17 OI-1044 now fails", row("Rob", CAP_KNOWN.replace("412 files in the last 7 days and 1,180", "some files this week and more").replace("cap 1,260 files, (b) cap 1,500 files", "a lower cap, (b) a higher cap") + " No recommendation: the read of both caps shows the choice is your clutter tolerance (evidence.log L3)."), {"DECISION-NO-RECO"}),
+    ("O14 OI-0995 CONTROL same fact without digits, measured reason passes", row("Rob", CAP_KNOWN.replace("412 files in the last 7 days and 1,180", "some files this week and more").replace("cap 1,260 files, (b) cap 1,500 files", "a lower cap, (b) a higher cap") + " No recommendation: tried a backtest of both caps on the measured week (evidence.log L3); it cannot rank them because both pass."), set()),
     # O10 serial 46 (OI-0823, Rob 2026-11-27 'Are these recommendations measured and tested?'): a quality claim that
     # cites only a mechanics run (L14: an edit applied to two copies, cmp exit 0) is not measured; L9 is a fixture run.
     ("O10 OI-0823 'Approve it: it improves the row' on a mechanics-only run",
@@ -79,6 +80,22 @@ cases = [
          + " Recommended: (a), because the copy run shows it changes only the target text (evidence.log L14)."), set()),
     ("O10 OI-0823 CONTROL quality claim citing a run that is not mechanics-only passes",
      row("Rob", "Approve it: the edit improves the row, as the fixture run shows (evidence.log L9)."), set()),
+    # O17 serial 54 (OI-1044, Rob 2026-12-04 19:06 PST "WHY ARE THERE NO RECOMMENDATIONS AGAIN???"): 'No recommendation:'
+    # names the measurement it tried AND why that measurement cannot rank the choices; a cited taste call fails.
+    ("O17 OI-1044 relayed taste call, cited: fails", row("Rob", OPTIONS_ONLY + " No recommendation: this is a taste call for Rob (evidence.log L3)."), {"DECISION-NO-RECO"}),
+    ("O17 OI-1044 measurement named, no reason it cannot rank: fails", row("Rob", OPTIONS_ONLY + " No recommendation: I measured the save counts for both handles (evidence.log L3)."), {"DECISION-NO-RECO"}),
+    ("O17 OI-1044 rank reason, no measurement tried: fails", row("Rob", OPTIONS_ONLY + " No recommendation: the choices cannot be ranked and both are fine (evidence.log L3)."), {"DECISION-NO-RECO"}),
+    ("O17 OI-1044 negated measurement ('cannot be measured'), tie: fails", row("Rob", OPTIONS_ONLY + " No recommendation: quality cannot be measured here and the two tie (evidence.log L3)."), {"DECISION-NO-RECO"}),
+    ("O17 OI-1044 CONTROL measured save counts tie: passes", row("Rob", OPTIONS_ONLY + " No recommendation: tried the handle save counts over 30 days (evidence.log L3); they cannot rank the choices because both handles are tied at 4 saves."), set()),
+    ("O17 OI-1044 CONTROL staged text compared to library rules, both pass: passes", row("Rob", OPTIONS_ONLY + " No recommendation: compared the staged text and the current row against the library rules (evidence.log L3); both pass every rule, so the run does not separate them."), set()),
+    # review of the serial 54 draft (reviewer a98e827f): a measurement verb negated after it
+    ("O17 review 'tried nothing; both are tied' fails", row("Rob", OPTIONS_ONLY + " No recommendation: tried nothing; both are tied (evidence.log L3)."), {"DECISION-NO-RECO"}),
+    ("O17 review 'tested nothing at all, every option passes' fails", row("Rob", OPTIONS_ONLY + " No recommendation: tested nothing at all, every option passes (evidence.log L3)."), {"DECISION-NO-RECO"}),
+    ("O17 review 'neither was tested; the two tie' fails", row("Rob", OPTIONS_ONLY + " No recommendation: neither was tested; the two tie (evidence.log L3)."), {"DECISION-NO-RECO"}),
+    ("O17 review 'I measured nothing because it is taste; equal' fails", row("Rob", OPTIONS_ONLY + " No recommendation: I measured nothing because it is taste; the choices are equal (evidence.log L3)."), {"DECISION-NO-RECO"}),
+    ("O17 review 2 'haven't measured; both tie' fails", row("Rob", OPTIONS_ONLY + " No recommendation: haven't measured; both tie (evidence.log L3)."), {"DECISION-NO-RECO"}),
+    ("O17 review 2 'didn\u2019t test it, the two are equal' fails", row("Rob", OPTIONS_ONLY + " No recommendation: didn\u2019t test it, the two are equal (evidence.log L3)."), {"DECISION-NO-RECO"}),
+    ("O17 OI-1044 measured reason but uncited: still fails", row("Rob", OPTIONS_ONLY + " No recommendation: tried the save counts; both handles are tied."), {"DECISION-NO-RECO"}),
 ]
 bad = 0
 for name, text, want in cases:

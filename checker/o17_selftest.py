@@ -1,0 +1,127 @@
+"""O17 "Empty tables and No-recommendation rows" (Rob 2026-12-04; OI-1042, OI-1046, OI-1044). Serial 54 controls.
+
+EMPTY-TABLE: a next-steps table with a header and no rows fails unless the reply carries 'ALL OBJECTIVES DONE:' with
+40+ characters of evidence (OI-1042: precheck stamped header-only drafts ae5d54f8afe800cd and 1768b29b961987a3).
+SCHEDULED WAIT: a Claude row passes CLAUDE-ROW-RUNNABLE and HOLLOW-BLOCKED with 'BLOCKED: waits until <ISO time>
+(<scheduled task id>)' only when the time is ahead and this session's evidence.log holds a scheduling call whose
+output names that id without failing. The 'No recommendation:' half (OI-1044) is in decisionrow_selftest.py.
+Runs the gate's shared row list (table_row_fails, the list precheck and the Stop hook both call) on the 6-column text
+read through sixcol.to_internal, and precheck.py end to end on the zero-row fixture. Exit 0 = every control as expected."""
+import datetime, importlib.util, os, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import sixcol
+
+spec = importlib.util.spec_from_file_location("imc_gate_o17", os.path.join(os.path.dirname(HERE), "hooks", "gate.py"))
+gate = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gate)
+
+H = "| ID | Issue/Action | Owner | Recommendation | Pros | Cons with Risks and Mitigations |\n|---|---|---|---|---|---|\n"
+CON = "Con:&nbsp;x<br>• Risk: y<br>• Mitigation: z"
+ZERO = "Nothing needs Rob.\n\nOBJECTIVE 1 - Test [IN PROGRESS]\n\n" + H  # same bytes as tests/zero-row-table.md
+DONE = ("ALL OBJECTIVES DONE: precheck.py on the fixture printed FAIL EMPTY-TABLE at 19:55 PST and all selftests exit 0.\n\n"
+        "OBJECTIVE 1 - Test [DONE 2026-12-04 19:55]\n\n" + H)
+
+now = datetime.datetime.now(datetime.timezone.utc)
+FUT = (now + datetime.timedelta(hours=11)).replace(microsecond=0).isoformat()
+PAST = (now - datetime.timedelta(hours=1)).replace(microsecond=0).isoformat()
+TID = "trig_01AbCdEfGh123"
+
+
+def claude_row(reason):
+    return ("OBJECTIVE 1 - Test [IN PROGRESS]\n\n" + H +
+            "| 1 | Check the 2026-12-05 run and delete its one-shot. BLOCKS: none. | Claude | %s | p | %s |\n" % (reason, CON))
+
+
+def ledger(lines):
+    fd, p = tempfile.mkstemp(suffix="-evidence.log")
+    with os.fdopen(fd, "w") as f:
+        for i, (tool, out) in enumerate(lines, 1):
+            f.write("%d\t2026-12-04 19:50:00 PST\t%s\tid=toolu_x\tin=abc\tcmd=name=x\tout=%s\n" % (i, tool, out))
+    return p
+
+
+CREATE = ("mcp__claude-code-remote__create_trigger", '{"trigger_id":"%s","enabled":true,"run_once_at":"%s","ended_reason":""}' % (TID, FUT))
+OTHER = ("mcp__claude-code-remote__create_trigger", '{"trigger_id":"trig_01Zzzzzzzz999"}')
+FAILED = ("mcp__claude-code-remote__create_trigger", 'Error: refused %s' % TID)
+ECHO = ("Bash", "echo %s" % TID)  # the id in a non-scheduling call proves nothing
+NOID = ("mcp__claude-code-remote__create_trigger", '{"name":"scheduled task","run_once_at":"%s"}' % FUT)
+LOOSE = ("mcp__claude-code-remote__list_triggers", 'see %s later, run_once_at %s' % (TID, FUT))  # id not an id value
+FIRED = ("mcp__claude-code-remote__list_triggers", '[{"trigger_id":"%s","run_once_at":"%s","enabled":false,"ended_reason":"run_once_fired"}]' % (TID, FUT))
+ERRNAME = ("mcp__claude-code-remote__create_trigger", '{"trigger_id":"%s","enabled":true,"name":"Error budget review","prompt":"check failed or errored runs","run_once_at":"%s"}' % (TID, FUT))
+CREATEDAT = ("mcp__claude-code-remote__create_trigger", '{"trigger_id":"%s","run_once_at":"2099-01-01T00:00:00Z","created_at":"%s"}' % (TID, FUT))
+NESTDEAD = ("mcp__claude-code-remote__create_trigger", '{"enabled":false,"meta":{"a":1},"trigger_id":"%s","run_once_at":"%s"}' % (TID, FUT))
+ECHOFAIL = ("mcp__claude-code-remote__create_trigger", 'Error: invalid. input={"trigger_id":"%s","run_once_at":"%s"}' % (TID, FUT))
+NULLERR = ("mcp__claude-code-remote__create_trigger", '{"trigger_id":"%s","enabled":true,"run_once_at":"%s","error":null}' % (TID, FUT))
+# the real list_triggers shape (measured 2026-12-04 19:50 PST, evidence.log line 71 of session 1170fadf): "id", "enabled":true,
+# "run_once_at", "ended_reason":"" and the ledger's 700-character cut ' [...N chars...] ' in the middle of the object
+REAL = ("mcp__claude-code-remote__list_triggers", '{"data":[{"id":"%s","name":"Read O16 6:35 check result and clean up","cron_expression":"","enabled":true,"next_run_at":"%s","created_at":"2026-12-04T22:12:27.108272Z","run_once_at":"%s","ended_reason":"","bound_device":{"id":"4258e0af","display_name":"MacBook Pro"},"derived_state":{"folders_st [...3419 chars...] ","model":"","files":[]},"created_kind":"ROUTINE_CREATED_KIND_REMINDER"}],"has_more":true}' % (TID, FUT, FUT))
+REALDEAD = ("mcp__claude-code-remote__list_triggers", REAL[1].replace('"enabled":true', '"enabled":false').replace('"ended_reason":""', '"ended_reason":"run_once_fired"'))
+REALNOLIVE = ("mcp__claude-code-remote__list_triggers", REAL[1].replace('"enabled":true,', ''))
+LISTED = ("mcp__claude-code-remote__list_triggers", '[{"trigger_id":"trig_01Other9999","enabled":false,"ended_reason":"run_once_fired"},{"trigger_id":"%s","run_once_at":"%s","enabled":true}]' % (TID, FUT))
+
+WAIT = "BLOCKED: waits until %s (%s)" % (FUT, TID)
+cases = [
+    # (label, text, ledger lines or None, codes that must appear, codes that must not appear)
+    ("OI-1042 zero-row table fails EMPTY-TABLE", ZERO, [], {"EMPTY-TABLE"}, set()),
+    ("OI-1042 CONTROL zero-row table with ALL OBJECTIVES DONE passes", DONE, [], set(), {"EMPTY-TABLE"}),
+    ("OI-1042 short DONE line does not waive", "ALL OBJECTIVES DONE: yes.\n\n" + H, [], {"EMPTY-TABLE"}, set()),
+    ("OI-1042 CONTROL one-row table is not EMPTY-TABLE", claude_row(WAIT), [CREATE], set(), {"EMPTY-TABLE"}),
+    ("OI-1042 header in a code fence is not read", "```\n" + H + "```\n", [], set(), {"EMPTY-TABLE"}),
+    ("OI-1042 second table empty fails", claude_row(WAIT) + "\nOBJECTIVE 2 - Next [IN PROGRESS]\n\n" + H, [CREATE], {"EMPTY-TABLE"}, set()),
+    ("OI-1042 CONTROL scheduled wait on a created task passes", claude_row(WAIT), [CREATE], set(), {"CLAUDE-ROW-RUNNABLE", "HOLLOW-BLOCKED"}),
+    ("OI-1042 wait whose time has passed fails", claude_row("BLOCKED: waits until %s (%s)" % (PAST, TID)), [CREATE], {"CLAUDE-ROW-RUNNABLE"}, set()),
+    ("OI-1042 wait on an id no scheduling call returned fails", claude_row(WAIT), [OTHER, ECHO], {"CLAUDE-ROW-RUNNABLE"}, set()),
+    ("OI-1042 wait on a failed scheduling call fails", claude_row(WAIT), [FAILED], {"CLAUDE-ROW-RUNNABLE"}, set()),
+    ("OI-1042 wait with no readable ledger fails", claude_row(WAIT), None, {"CLAUDE-ROW-RUNNABLE"}, set()),
+    ("OI-1042 wait with a bare date fails", claude_row("BLOCKED: waits until 2026-12-05 (%s)" % TID), [CREATE], {"CLAUDE-ROW-RUNNABLE"}, set()),
+    ("OI-1042 wait with no zone fails", claude_row("BLOCKED: waits until %s (%s)" % (FUT[:19], TID)), [CREATE], {"CLAUDE-ROW-RUNNABLE"}, set()),
+    # review of the serial 54 draft (reviewer a98e827f)
+    ("review: padded DONE line does not waive", "ALL OBJECTIVES DONE: x" + " " * 45 + "\n\n" + H, [], {"EMPTY-TABLE"}, set()),
+    ("review: DONE line inside a code fence does not waive", "```\nALL OBJECTIVES DONE: " + "x" * 50 + "\n```\n\n" + H, [], {"EMPTY-TABLE"}, set()),
+    ("review: id that is not trig_ form fails", claude_row("BLOCKED: waits until %s (scheduled)" % FUT), [NOID], {"CLAUDE-ROW-RUNNABLE"}, set()),
+    ("review: id present but not as an id value fails", claude_row(WAIT), [LOOSE], {"CLAUDE-ROW-RUNNABLE"}, set()),
+    ("review: stated time far from the trigger's time fails", claude_row("BLOCKED: waits until 2099-01-01T00:00:00Z (%s)" % TID), [CREATE], {"CLAUDE-ROW-RUNNABLE"}, set()),
+    ("review: fired one-shot (enabled false, ended_reason) fails", claude_row(WAIT), [FIRED], {"CLAUDE-ROW-RUNNABLE"}, set()),
+    ("review CONTROL: Error in the task's own name and prompt passes", claude_row(WAIT), [ERRNAME], set(), {"CLAUDE-ROW-RUNNABLE", "HOLLOW-BLOCKED"}),
+    ("review CONTROL: live trigger listed after a fired one passes", claude_row(WAIT), [LISTED], set(), {"CLAUDE-ROW-RUNNABLE", "HOLLOW-BLOCKED"}),
+    # review round 2 (reviewer a98e827f)
+    ("review 2: time matches created_at, not the fire time: fails", claude_row(WAIT), [CREATEDAT], {"CLAUDE-ROW-RUNNABLE"}, set()),
+    ("review 2: enabled false before a nested object: fails", claude_row(WAIT), [NESTDEAD], {"CLAUDE-ROW-RUNNABLE"}, set()),
+    ("review 2: failed call echoing its input: fails", claude_row(WAIT), [ECHOFAIL], {"CLAUDE-ROW-RUNNABLE"}, set()),
+    ("review 2 CONTROL: error null on a live trigger passes", claude_row(WAIT), [NULLERR], set(), {"CLAUDE-ROW-RUNNABLE", "HOLLOW-BLOCKED"}),
+    ("review 2: DONE line inside a ~~~ fence does not waive", "~~~\nALL OBJECTIVES DONE: " + "x" * 50 + "\n~~~\n\n" + H, [], {"EMPTY-TABLE"}, set()),
+    ("live shape CONTROL: real list_triggers object cut by the ledger passes", claude_row(WAIT), [REAL], set(), {"CLAUDE-ROW-RUNNABLE", "HOLLOW-BLOCKED"}),
+    ("live shape: same object fired (enabled false, ended_reason) fails", claude_row(WAIT), [REALDEAD], {"CLAUDE-ROW-RUNNABLE"}, set()),
+    ("live shape: cut object without enabled true fails", claude_row(WAIT), [REALNOLIVE], {"CLAUDE-ROW-RUNNABLE"}, set()),
+    ("OI-1042 serial 38 time wait still fails", claude_row("BLOCKED: the report is missing until the 07:33 PST scheduled run writes it"), [CREATE], {"CLAUDE-ROW-RUNNABLE"}, set()),
+]
+
+ok, rows = 0, []
+for label, text, lines, want, refuse in cases:
+    lp = ledger(lines) if lines is not None else os.path.join(tempfile.gettempdir(), "o17-no-such-ledger.log")
+    os.environ["IMC_EVIDENCE_LOG"] = lp
+    internal = sixcol.to_internal(text)
+    got = {c for c, _ in gate.table_row_fails(internal) + gate.hollow_fails(internal)}
+    good = want <= got and not (refuse & got)
+    ok += good
+    rows.append("%s %s  got=%s" % ("ok  " if good else "MISS", label, ",".join(sorted(got))))
+    if lines is not None:
+        os.unlink(lp)
+
+# end to end: precheck.py on the zero-row fixture refuses with EMPTY-TABLE and writes no stamp
+fd, fx = tempfile.mkstemp(suffix="-zero-row-table.md")
+with os.fdopen(fd, "w") as f:
+    f.write(ZERO)
+env = dict(os.environ, HOME=tempfile.mkdtemp(prefix="o17-home-"), IMC_PRECHECK_PANEL="0")  # a throwaway HOME: a PASS on old code writes no live stamp
+p = subprocess.run([sys.executable, os.path.join(HERE, "precheck.py"), fx], capture_output=True, text=True, env=env, timeout=300)
+e2e = "FAIL  [EMPTY-TABLE]" in p.stdout and "PRECHECK PASS" not in p.stdout
+ok += e2e
+rows.append("%s precheck.py end to end on the zero-row fixture: EMPTY-TABLE, no stamp" % ("ok  " if e2e else "MISS"))
+os.unlink(fx)
+
+print("\n".join(rows))
+total = len(cases) + 1
+print("O17 SELFTEST %s (%d of %d)" % ("OK" if ok == total else "FAILED", ok, total))
+sys.exit(0 if ok == total else 1)
