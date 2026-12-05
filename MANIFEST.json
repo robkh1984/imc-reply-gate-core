@@ -1,7 +1,7 @@
 {
  "files": {
   ".claude-plugin/plugin.json": "4a14b857d1b7fe4afd535646ab9717d9ec8ee1570483c84e1c3d67bad7c4626f",
-  "CORE-RELEASE.txt": "bfbbbd26f8efd6c489ac00d2a3bf4e68e24eced95b333df0afe02e5414856f4c",
+  "CORE-RELEASE.txt": "deb453a0398da3b2a87ac29ac6ec0402dcd95154b4787592df97eaa2cabf00ac",
   "checker/.jargon-terms.tsv": "5ba32fb081a60d0d79e827317671edb202a677686004a42f7a262638af3cc412",
   "checker/.sent-mismatch-ack.tsv": "7ed8ce5da018d042da79c056598dd2b9477f59beb1ec171814540c1bf24dd6ee",
   "checker/acronym_check.py": "a6886d54e0ada7f2c1b7e0cd81f1db83b4a96d948b3741ed1297ed646b708184",
@@ -92,7 +92,8 @@
   "checker/lengthcheck_selftest.py": "7274d66d13b2e9a2de708fad09c78a1e65a4dfab264b8a6f4adbbf563ca32d14",
   "checker/livereadcheck.py": "c12064785a39669490845a188808ea5e08b5ea65153c02267072cf612aa4a0df",
   "checker/non-titles.tsv": "cc1297ddaeb12cf131c0e50a94221681fc3b1496debfb5d34b8070f90a387055",
-  "checker/o17_selftest.py": "dcca2223c5ab16345e1285a94cf2e49f582f9de675e1b29ea5715553de43999b",
+  "checker/o17_selftest.py": "8334adace07962e40b23e087b963d1a97a581151f9b76db26e2b62693baa7289",
+  "checker/o18_selftest.py": "f9cb0f2c6de7742e24f4de0279d448b94911d73bdd775c808ae5c9984b90ee09",
   "checker/o2fixtures_selftest.py": "0d3a0acd8bf51dfd085a08031dbed5ce820d2ae824611abac1bbcb614dda7f98",
   "checker/o6stop_selftest.py": "0b2c0d9caa957ce6bd7c0329d5ade33b07416b937ca422b898da514ce512caf5",
   "checker/oi0830_selftest.py": "b0a6b9463a395eb419a6a96feec2465bd34d73c0583dedb6c9ee7f2cdb15bc7a",
@@ -133,19 +134,20 @@
   "checker/transcript_util.py": "fa5c6a2335ca433c6c4b4a08f27136282fa1abd98ea75ce86ee84e37c6022563",
   "checker/turnkey_selftest.py": "438da570e8ed36cd351dee4b962a4680b53654b1a9aadfd815e6874dc0a62c21",
   "checker/waivers.txt": "6e9b2198c01d2de17394fb943550dc0cb9c9911e5a1d2faa54c6292e8b74a786",
-  "hooks/agentguard.py": "827e4ace54049f80041dda02d9c6991b88a0068f75a7dd7b0fc0f8e1228d60b8",
+  "hooks/agentguard.py": "bc122fbdfc22034e0a598731370177a9e29fc2a208a6d1d874adb9c916cad656",
   "hooks/approvalledger.py": "6ab384d2f80cbced14544d6d58056d2f7a350f465f0ece49fe14b01b1926478e",
   "hooks/deleteguard.py": "3ce75148592709effd2f97ffcefc441c8bf7aae378701e5f7dbc6e27dc78dcb6",
-  "hooks/editlogguard.py": "9063252afcd532ec10f6f06efdc3a5b3b763de0f8ec71ad5eabf5ea305279c44",
-  "hooks/gate.py": "d7f4dfc19ea76264f8b2e01f5e6a53257ab0ba1f309a5d3933e3014975343b6c",
-  "hooks/guardguard.py": "0360b2a9b4b2827d7155421677436de2892e75b89f57d6dd1bc0ab2166391458",
-  "hooks/intakeguard.py": "45175977a622f0eebfdc6637c4fb86f7c8e971ba7cecbc68ac78bb1a34b1d2dc",
+  "hooks/editlogguard.py": "361b9eba634e95b0add7883d6a788418759a8402331c5e11e441aa969b391261",
+  "hooks/gate.py": "32f830a23847c6781c3db7f8eaf39c50b8e6d786ba888a577ece9e0234144329",
+  "hooks/guardguard.py": "b46bd27bb51bf4c90814b77633e7d78a9f7c2d9593bae8ff0ecfa18b3b1e50ef",
+  "hooks/intakeguard.py": "2b1330c795f9856cc3a4e3868f6156685f648b12818fcc1bc20e85991a3751a8",
   "hooks/ledger.py": "b0831fa512432e2cb226b465ab8554c36ede2fe70759784f2202376db6219692",
-  "hooks/preaction.py": "5cef4944744450c940914a26bcd6246026131b85bc34a11cae47cfff83ed3d5f",
+  "hooks/preaction.py": "d07c4785dbfd4e2600b2667a4cd0a85136e5271d7989cbb3e179d1444df8e3b0",
+  "hooks/refusallog.py": "ee913ee9de127a8d113897e1e35b482e665d62ac1798cbbfcbe58f0d1d2dd09c",
   "hooks/releaselock.py": "8efd2a75bc97837ce962d7cce02c6d19afc61ffb6ea3cc472b2813a2fa1dca24",
   "hooks/reviewer-rubric.txt": "c7fcf873ee9e2f2eb8d3ebebd0f8e95d7c6dd91f69bced48904a2b4e134bb764",
   "hooks/reviewpanel.py": "d330db1faa5d2355c2fa66fc863d21387142904966cac979913978be143548cc"
  },
- "serial": 57,
- "version": "0.4.55"
+ "serial": 58,
+ "version": "0.4.56"
 }

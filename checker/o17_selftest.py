@@ -61,6 +61,11 @@ REALDEAD = ("mcp__claude-code-remote__list_triggers", REAL[1].replace('"enabled"
 REALNOLIVE = ("mcp__claude-code-remote__list_triggers", REAL[1].replace('"enabled":true,', ''))
 LISTED = ("mcp__claude-code-remote__list_triggers", '[{"trigger_id":"trig_01Other9999","enabled":false,"ended_reason":"run_once_fired"},{"trigger_id":"%s","run_once_at":"%s","enabled":true}]' % (TID, FUT))
 
+# serial 58 (O18, OI-1064): the real send_later shape, measured 2026-12-04 22:50 PST in O18 session 0613211b
+SENDLATER = ("mcp__claude-code-remote__send_later", '{"fire_at":"%s","now":"2026-12-05T06:50:15Z","trigger_id":"%s"}' % (FUT, TID))
+SENDLATERFAIL = ("mcp__claude-code-remote__send_later", '{"error":"at must be in the future","trigger_id":"%s","fire_at":"%s"}' % (TID, FUT))
+SENDLATEROTHER = ("mcp__claude-code-remote__send_later", '{"fire_at":"%s","trigger_id":"trig_01Zzzzzzzz999"}' % FUT)
+CREATENOLIVE = ("mcp__claude-code-remote__create_trigger", '{"trigger_id":"%s","fire_at":"%s"}' % (TID, FUT))
 WAIT = "BLOCKED: waits until %s (%s)" % (FUT, TID)
 cases = [
     # (label, text, ledger lines or None, codes that must appear, codes that must not appear)
@@ -95,6 +100,10 @@ cases = [
     ("live shape CONTROL: real list_triggers object cut by the ledger passes", claude_row(WAIT), [REAL], set(), {"CLAUDE-ROW-RUNNABLE", "HOLLOW-BLOCKED"}),
     ("live shape: same object fired (enabled false, ended_reason) fails", claude_row(WAIT), [REALDEAD], {"CLAUDE-ROW-RUNNABLE"}, set()),
     ("live shape: cut object without enabled true fails", claude_row(WAIT), [REALNOLIVE], {"CLAUDE-ROW-RUNNABLE"}, set()),
+    ("O18 OI-1064 CONTROL: wait on a send_later one-shot passes", claude_row(WAIT), [SENDLATER], set(), {"CLAUDE-ROW-RUNNABLE", "HOLLOW-BLOCKED"}),
+    ("O18 OI-1064: send_later output with an error key fails", claude_row(WAIT), [SENDLATERFAIL], {"CLAUDE-ROW-RUNNABLE"}, set()),
+    ("O18 OI-1064: send_later for a different id fails", claude_row(WAIT), [SENDLATEROTHER], {"CLAUDE-ROW-RUNNABLE"}, set()),
+    ("O18 OI-1064: create_trigger without enabled is still refused", claude_row(WAIT), [CREATENOLIVE], {"CLAUDE-ROW-RUNNABLE"}, set()),
     ("OI-1042 serial 38 time wait still fails", claude_row("BLOCKED: the report is missing until the 07:33 PST scheduled run writes it"), [CREATE], {"CLAUDE-ROW-RUNNABLE"}, set()),
 ]
 

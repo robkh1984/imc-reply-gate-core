@@ -250,4 +250,6 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    import os
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import refusallog  # serial 58 (O18, OI-1062)
+    sys.exit(refusallog.run("agentguard", main))

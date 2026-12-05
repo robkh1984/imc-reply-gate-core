@@ -403,7 +403,8 @@ if __name__ == "__main__":
     if a[:1] == ["--selftest"]:
         sys.exit(0 if selftest() else 1)
     if a[:1] == ["hook"]:
-        sys.exit(hook())
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import refusallog  # serial 58 (O18, OI-1062)
+        sys.exit(refusallog.run("preaction", hook))
     if a[:1] == ["stamp"]:
         import argparse
         p = argparse.ArgumentParser(); p.add_argument("stamp")

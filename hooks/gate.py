@@ -335,7 +335,11 @@ def scheduled_wait_ok(reason, now=None):
                     continue
                 span = (a, cut.start())
             win = out[span[0]:span[1]]
-            if SCHED_DEAD.search(win) or not SCHED_LIVE.search(win):
+            # serial 58 (O18, OI-1064): send_later returns only {fire_at, now, trigger_id}, with no "enabled" key, so
+            # a wait on the one-shot it just created was refused (measured 2026-12-04 22:5x PST, O18 session 0613211b).
+            # Its own output counts as live when the id is the trigger_id value and a fire_at is present.
+            _sl = "send_later" in f[2] and re.search(r'"trigger_id\\?"\s*:', win) and re.search(r'"fire_at\\?"\s*:', win)
+            if SCHED_DEAD.search(win) or not (SCHED_LIVE.search(win) or _sl):
                 continue
             if any(_iso(x) and abs((_iso(x) - t).total_seconds()) <= SCHED_SLACK for x in SCHED_FIRE.findall(win)):
                 return True
@@ -1134,12 +1138,49 @@ def empty_table_fails(text):
     return out
 
 
+# the ledger writes a newline as the two characters \\n, so "\\nADDED" has no word boundary before ADDED
+OI_ADDED = re.compile(r"(?:(?<=\\n)|\b)ADDED (OI-\d{3,5})\b")
+OI_CLOSED = re.compile(r"(?:(?<=\\n)|\b)CLOSED (OI-\d{3,5})\b|(?:(?<=\\n)|\b)(OI-\d{3,5}) (?:DONE|PARKED)\b")
+
+
+def prose_deferred_fails(text):
+    """Serial 58 (O18, OI-1065; Rob 2026-12-04 23:12 PST 'WHY DID YOU STOP??? FILE THIS AS A BUG'): a register row this
+    session ADDED and has not CLOSED is open work. The reply of 23:10 PST named OI-1062 and OI-1064 in prose
+    ('registered for its own objective session') with no table row, so CLAUDE-ROW-RUNNABLE, which reads only rows,
+    never saw them and the reply stopped with runnable work. Each such row must appear in a next-steps table row, where
+    the stop checks read it, or on a line that opens 'HANDOFF:' naming the session it goes to. The ADDED and CLOSED
+    lines come from bin/openitems.py output in this session's hook-written evidence.log; with no readable ledger the
+    check is silent."""
+    lines = _ledger_lines()
+    if not lines:
+        return []
+    added, closed = [], set()
+    for ln in lines:
+        out = ln.split("\tout=", 1)[1] if "\tout=" in ln else ""
+        for m in OI_ADDED.finditer(out):
+            if m.group(1) not in added:
+                added.append(m.group(1))
+        closed.update(a or b for a, b in OI_CLOSED.findall(out))  # 'CLOSED OI-n' or a register read 'OI-n DONE'
+    open_new = [x for x in added if x not in closed]
+    if not open_new:
+        return []
+    rows_text = "\n".join(numbered_rows(text))
+    handoff = "\n".join(l for l in text.split("\n") if re.match(r"^\**HANDOFF\b", l.strip()))
+    missing = [x for x in open_new if x not in rows_text and x not in handoff]
+    if not missing:
+        return []
+    return [("PROSE-DEFERRED", "register row(s) %s were ADDED this session and are still open, but no next-steps row carries "
+             "them. Open work in prose escapes the stop checks: run it now, give it a table row (a Claude row needs a real "
+             "BLOCKED: reason), or put it on a 'HANDOFF: <row> to <session>' line when it belongs to another objective "
+             "(OI-1065)." % ", ".join(missing))]
+
+
 def table_row_fails(text):
     """0.4.11 (Rob 2026-11-25 4:38 PM PST "now", OI-0805): the Stop hook and precheck each listed their own table-row
     checks, so precheck lacked one_decision_fails and exception_fails and stamped a reply the Stop hook then blocked
     on ONE-DECISION (measured 2026-11-25, stamp c4aa6eed92de76ea). Both now call this one list."""
     return (table_start_fails(text) + rob_owns_work_fails(text) + one_decision_fails(text) + exception_fails(text)
-            + claude_row_runnable_fails(text) + empty_table_fails(text))
+            + claude_row_runnable_fails(text) + empty_table_fails(text) + prose_deferred_fails(text))
 
 def exception_fails(text):
     """0.3.2 EXCEPTION-REJECTED (Rob 2026-10-23, 'I don't like exceptions'): a next-steps row whose Action or
@@ -2246,7 +2287,8 @@ if __name__ == "__main__":
     try:
         if len(sys.argv) > 1 and sys.argv[1] == "stop" and os.environ.get("IMC_STOP_EXIT2") != "1":
             _stop_json_channel()
-        main()
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import refusallog  # serial 58 (O18, OI-1062)
+        refusallog.run("gate", main)
     except SystemExit:
         raise
     except BaseException as e:
