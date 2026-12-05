@@ -127,6 +127,9 @@ def check(text, fail, warn):
         # O2, core serial 23: in the 6-column table the evidence rides in the same cell after the advice
         # ("RECOMMEND: keep X, because evidence.log L4 shows ..."); only the advice part is judged here.
         clause = re.split(r"(?i)\bbecause\s+evidence\.log\b|[,;]?\s*evidence\.log\b", clause, maxsplit=1)[0].strip().rstrip(",;")
+        # Serial 60 (OI-1082 / OI-1052): a 'BLOCKED: waits until <ISO> (trig_...)' clause is the row's wait, not advice;
+        # its ISO time read as a clock time and failed the row when it came before the citation.
+        clause = re.split(r"(?i)\bBLOCKED\s*:", clause, maxsplit=1)[0].strip().rstrip(",;.")
         if len(clause) < 20:
             fail("RECO-STATED", "row %d's RECOMMEND clause is %d characters - too thin to be advice. "
                  "Say what to do and why, in at least 20 characters. Clause: '%s'" % (n, len(clause), clause[:40]))

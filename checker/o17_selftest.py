@@ -144,7 +144,42 @@ for label, body in (("padded DONE line, no table", "Work finished.\n\nALL OBJECT
     rows.append("%s precheck.py end to end, %s" % ("ok  " if good else "MISS", label))
     os.unlink(fx)
     total_extra = 3
+# serial 60 (OI-1082, Rob 2026-12-05 'Option a'): the wait form passes every check in every cell it is written in.
+import scopecheck, runbehind, replycheck
+fd, emptytr = tempfile.mkstemp(suffix="-transcript.jsonl"); os.close(fd)
+WAIT = "BLOCKED: waits until %s (%s)" % (FUT, TID)
+def _wait_row(issue_extra="", reco=None):
+    reco = reco or ("RECOMMEND: keep the booked check as the closer of this row. TESTED: the booking returned the id (evidence.log L1). " + WAIT + ".")
+    return H + "| 1 | Read the booked run's result. %s | Claude | %s | p | %s |\n" % (issue_extra, reco, CON)
+extra = 0
+for label, text, lines, want_ok in (
+        ("BLOCKED-UNPROVEN passes a wait this session booked", _wait_row(), [CREATE], True),
+        ("BLOCKED-UNPROVEN still fails a wait no scheduling call returned", _wait_row(), [OTHER], False)):
+    os.environ["IMC_EVIDENCE_LOG"] = ledger(lines)
+    got = [c for c, _m in scopecheck.blocked_fails(text, emptytr)]
+    good = ("BLOCKED-UNPROVEN" not in got) == want_ok
+    ok += good; extra += 1
+    rows.append("%s serial 60: %s  got=%s" % ("ok  " if good else "MISS", label, ",".join(got)))
+replycheck.FAILS.clear(); replycheck.check_cell_width(sixcol.to_internal(_wait_row(issue_extra=WAIT)))
+cw = [c for c, *_ in replycheck.FAILS if c == "CELL-WIDTH"]
+good = not cw; ok += good; extra += 1
+rows.append("%s serial 60: CELL-WIDTH passes the wait form in the Issue/Action cell  got=%s" % ("ok  " if good else "MISS", cw))
+replycheck.FAILS.clear(); replycheck.check_cell_width(sixcol.to_internal(_wait_row(issue_extra="hash 0123456789abcdef0123456789abcdef")))
+cw = [c for c, *_ in replycheck.FAILS if c == "CELL-WIDTH"]
+good = bool(cw); ok += good; extra += 1
+rows.append("%s serial 60: CELL-WIDTH still fails a 32-character run in the Issue/Action cell  got=%s" % ("ok  " if good else "MISS", cw))
+rs = []
+runbehind.check(sixcol.to_internal(_wait_row(reco="RECOMMEND: keep the booked check as the closer of this row. " + WAIT + ". TESTED: the booking returned the id (evidence.log L1).")),
+                lambda c, m: rs.append(c), lambda c, m: None)
+good = "RECO-STATED" not in rs; ok += good; extra += 1
+rows.append("%s serial 60: RECO-STATED passes the wait form before the citation  got=%s" % ("ok  " if good else "MISS", rs))
+rs = []
+runbehind.check(sixcol.to_internal(_wait_row(reco="RECOMMEND: keep the booked check at 07:13 PST as the closer. TESTED: booked (evidence.log L1).")),
+                lambda c, m: rs.append(c), lambda c, m: None)
+good = "RECO-STATED" in rs; ok += good; extra += 1
+rows.append("%s serial 60: RECO-STATED still fails a clock time in the advice itself  got=%s" % ("ok  " if good else "MISS", rs))
+os.unlink(emptytr)
 print("\n".join(rows))
-total = len(cases) + 1 + 3
+total = len(cases) + 1 + 3 + extra
 print("O17 SELFTEST %s (%d of %d)" % ("OK" if ok == total else "FAILED", ok, total))
 sys.exit(0 if ok == total else 1)

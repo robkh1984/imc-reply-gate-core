@@ -3510,6 +3510,9 @@ def check_cell_width(text):
         for ci, name in ((1, "Issue / Risk"), (2, "Action"), (4, "Recommendation"), (5, "Pros"), (6, "Cons")):
             c = re.sub(r"\]\([^)\s]*\)", "]", cells[ci])
             c = c.replace("&nbsp;", " ")
+            # Serial 60 (OI-1082 / OI-1052): the ISO time of a 'waits until <ISO> (trig_...)' wait is one 25-character
+            # run that the form requires; it is exempt here, as link targets are.
+            c = re.sub(r"\bwaits until\s+\d{4}-\d{2}-\d{2}T[0-9:.]+(?:Z|[+-]\d{2}:?\d{2})", "waits until <time>", c)
             probs = []
             if re.search(r"(?:https?|computer)://", c):
                 probs.append("a raw URL")

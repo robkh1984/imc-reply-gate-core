@@ -149,6 +149,20 @@ def scope_fails(draft_text, transcript):
 DECISION_VERBS = re.compile(r"^(approve|decide|rule|choose|grant|enable|click|sign|accept|answer|pick)\b", re.I)
 
 
+def _sched_wait_ok(reason):
+    """Serial 60 (OI-1082, Rob 2026-12-05 'Option a'): precheck refused 'BLOCKED: waits until <ISO> (trig_...)' with
+    BLOCKED-UNPROVEN although the Stop gate accepts it, so a Claude row waiting on a run this session booked could not
+    be stamped. Use the gate's own test (gate.scheduled_wait_ok: the id came back from a live scheduling call in this
+    session's evidence.log, at that time) so the two checks share one definition of a valid wait."""
+    try:
+        import importlib.util as _iu
+        _sp = _iu.spec_from_file_location("_imc_gate_wait", os.path.join(HERE, "..", "hooks", "gate.py"))
+        _g = _iu.module_from_spec(_sp); _sp.loader.exec_module(_g)
+        return bool(_g.scheduled_wait_ok(reason))
+    except Exception:
+        return False
+
+
 def blocked_fails(draft_text, transcript):
     """0.3.18 CHANGE 3: BLOCKED-UNPROVEN. Every BLOCKED line (at a line start or after a sentence end) must quote an error
     (12-200 characters) that a tool result in the transcript contains, or name a table row owned by Rob whose Action starts
@@ -167,6 +181,8 @@ def blocked_fails(draft_text, transcript):
         if not mb:
             continue
         body = ln.strip()[mb.end():]
+        if _sched_wait_ok(body.split("|")[0]):  # serial 60 (OI-1082): a wait on a run this session booked, as gate.py accepts it
+            continue
         quoted = re.findall(r"[\"\u201c]([^\"\u201d]{12,200})[\"\u201d]", body)
         if any(q in res for q in quoted):
             continue
