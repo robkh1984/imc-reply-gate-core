@@ -680,7 +680,22 @@ def _all_done_exempt(text):
     decision of the session is measured, tested and verified and every objective is DONE. Mechanical form: a line
     'ALL OBJECTIVES DONE: <at least 40 characters naming the call and result>' and no BLOCKED:, UNTESTED, drops to,
     NOT READ, thorough: no, OPEN or WAITING-ON-ROB anywhere in the reply. The gate cannot prove the claim true."""
-    return bool(_ALL_DONE_RE.search(text)) and not _ALL_DONE_BAD.search(text) and not _ALL_DONE_OPEN.search(text)
+    return _all_done_line(text) and not _ALL_DONE_BAD.search(text) and not _ALL_DONE_OPEN.search(text)
+
+
+def _all_done_line(text):
+    """Serial 55 (O17, OI-1042 follow-up): the DONE line counts only outside code fences and only with 40 non-space
+    characters of evidence; measured 2026-12-04 19:58 PST, 'ALL OBJECTIVES DONE: x' plus 45 spaces and no table got
+    PRECHECK PASS stamp af9631b0b2d66dae on serial 54."""
+    fence = False
+    for ln in (text or "").split("\n"):
+        if ln.strip().startswith(("```", "~~~")):
+            fence = not fence
+            continue
+        m = None if fence else _ALL_DONE_RE.match(ln)
+        if m and len(re.sub(r"\s", "", m.group(1))) >= 40:
+            return True
+    return False
 
 
 _BLOCKED_ONE = re.compile(r"^[\W_]*BLOCKED:\s*\S")

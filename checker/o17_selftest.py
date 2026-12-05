@@ -121,7 +121,21 @@ ok += e2e
 rows.append("%s precheck.py end to end on the zero-row fixture: EMPTY-TABLE, no stamp" % ("ok  " if e2e else "MISS"))
 os.unlink(fx)
 
+# serial 55: a reply with NO table and a padded or fenced DONE line is not waived from EVERY-REPLY-TABLE
+for label, body in (("padded DONE line, no table", "Work finished.\n\nALL OBJECTIVES DONE: x" + " " * 45 + "\n"),
+                    ("fenced DONE line, no table", "Work finished.\n\n```\nALL OBJECTIVES DONE: " + "x" * 50 + "\n```\n"),
+                    ("CONTROL real DONE line, no table", "Work finished.\n\nALL OBJECTIVES DONE: precheck.py printed FAIL EMPTY-TABLE on the fixture at 19:56 PST, all selftests exit 0.\n")):
+    fd, fx = tempfile.mkstemp(suffix="-done.md")
+    with os.fdopen(fd, "w") as f:
+        f.write(body)
+    p = subprocess.run([sys.executable, os.path.join(HERE, "precheck.py"), fx], capture_output=True, text=True, env=env, timeout=300)
+    refused = "FAIL  [EVERY-REPLY-TABLE]" in p.stdout
+    good = (not refused) if label.startswith("CONTROL") else (refused and "PRECHECK PASS" not in p.stdout)
+    ok += good
+    rows.append("%s precheck.py end to end, %s" % ("ok  " if good else "MISS", label))
+    os.unlink(fx)
+    total_extra = 3
 print("\n".join(rows))
-total = len(cases) + 1
+total = len(cases) + 1 + 3
 print("O17 SELFTEST %s (%d of %d)" % ("OK" if ok == total else "FAILED", ok, total))
 sys.exit(0 if ok == total else 1)
