@@ -214,13 +214,29 @@ NORECO_RANK = re.compile(r"\b(?:cannot|can't|could not|couldn't|does not|doesn't
                          r"\bneither (?:\w+ ){0,2}(?:passes|fails)\b", re.I)
 
 
+# Serial 59 (OI-1073, Rob 2026-12-05 "WHY IS THERE NO RECOMMENDATION??? File this as a bug in OPEN-ITEMS.tsv."):
+# serial 54 accepted any 'cannot rank' phrase, so a reason that was an execution blocker ("both stopped before the
+# register was read") or a pointer elsewhere ("the fix count was measured in another session") passed as if the
+# choices tied. The reason must now state a tie between measured choices (NORECO_TIE), and a blocker or elsewhere
+# phrase (NORECO_BLOCKER) fails it: a blocker stops a run, it does not make two choices equal.
+NORECO_TIE = re.compile(r"\b(?:tie[sd]?|tied|identical|equal(?:ly)?|indistinguishable|same (?:result|score|count|outcome|output)s?)\b|"
+                        r"\b(?:both|all|every|each) (?:\w+ ){0,2}(?:pass|fail)(?:es|ed|s)?\b|\bno (?:choice|option|candidate) (?:passes|fails)\b|"
+                        r"\bneither (?:\w+ ){0,2}(?:passes|fails)\b|\bdoes not separate\b|\bdo not separate\b", re.I)
+NORECO_BLOCKER = re.compile(r"\b(?:another|other|a different|an earlier|a later) (?:session|run|chat|task)\b|\belsewhere\b|"
+                            r"\bstopped (?:before|at|on)\b|\b(?:could not|couldn't|cannot|can't|unable to|failed to) (?:reach|read|access|open|run|write|connect)\b|"
+                            r"\b(?:denied|refused|blocked|unreachable|unavailable|missing|not connected|no access)\b|"
+                            r"\bno measured result\b|\bhas no (?:measured )?result\b|\bnot (?:yet )?(?:measured|run|tested) (?:here|in this session)\b", re.I)
+
+
 def norec_measured(sentence):
     """Serial 54: True when a 'No recommendation:' sentence names a measurement it tried (not negated, so 'which no
-    run can be measured' does not count) and a reason that measurement cannot rank the choices."""
+    run can be measured' does not count) and a reason that measurement cannot rank the choices. Serial 59 (OI-1073):
+    the reason must state a tie between measured choices, and an execution blocker or 'measured elsewhere' fails."""
     sentence = DECISION_NORECO_RE.sub("", sentence, count=1)  # the label's own 'No' is not a negation
     tried = any(not NORECO_NEG.search(sentence[:m.start()]) and not NORECO_NULL.search(sentence[m.end():])
                 for m in NORECO_TRIED.finditer(sentence))
-    return tried and bool(NORECO_RANK.search(sentence))
+    return (tried and bool(NORECO_RANK.search(sentence)) and bool(NORECO_TIE.search(sentence))
+            and not NORECO_BLOCKER.search(sentence))
 DECISION_CHOICES_RE = re.compile(r"\b(choices?|options?)\b|\(a\)[\s\S]*\(b\)", re.I)
 DECISION_LEAN_RE = re.compile(r"\b(lean(?:s|ing)?|i recommend|recommend(?:s|ed)?|suggest(?:s|ed)?|prefer(?:s|red|able)?|"
                               r"should|go with|approve it|my pick|best option|i would|i'd)\b", re.I)

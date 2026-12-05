@@ -96,6 +96,14 @@ cases = [
     ("O17 review 2 'haven't measured; both tie' fails", row("Rob", OPTIONS_ONLY + " No recommendation: haven't measured; both tie (evidence.log L3)."), {"DECISION-NO-RECO"}),
     ("O17 review 2 'didn\u2019t test it, the two are equal' fails", row("Rob", OPTIONS_ONLY + " No recommendation: didn\u2019t test it, the two are equal (evidence.log L3)."), {"DECISION-NO-RECO"}),
     ("O17 OI-1044 measured reason but uncited: still fails", row("Rob", OPTIONS_ONLY + " No recommendation: tried the save counts; both handles are tied."), {"DECISION-NO-RECO"}),
+    # Serial 59 (OI-1073, Rob 2026-12-05 "WHY IS THERE NO RECOMMENDATION???"): the two texts below passed serial 58,
+    # copied unchanged from the O17 judge report (session 565a2acf, stamp 9ac21810a69c7d40) and the 4 MOVE report of
+    # 2026-12-05 05:26 PST. Each reason is an execution blocker or a pointer elsewhere, not a tie, and now fails.
+    ("O18b OI-1073 blocker reason from the O17 judge report: fails", row("Rob", OPTIONS_ONLY + " No recommendation: tried running openitems.py against the register (evidence.log L3); it cannot rank the choices because both stopped before the register was read, so neither choice has a measured result."), {"DECISION-NO-RECO"}),
+    ("O18b OI-1073 'measured in another session' from the 4 MOVE report: fails", row("Rob", OPTIONS_ONLY + " No recommendation: tried re-running preflight (evidence.log L3); it confirms the failure but cannot rank the choices because the fix count was measured in another session."), {"DECISION-NO-RECO"}),
+    ("O18b OI-1073 tie wording plus a blocker: fails", row("Rob", OPTIONS_ONLY + " No recommendation: tried the close (evidence.log L3); it cannot rank the choices because both fail, the register was unreachable."), {"DECISION-NO-RECO"}),
+    ("O18b OI-1073 CONTROL real tie of two measured choices: passes", row("Rob", OPTIONS_ONLY + " No recommendation: tried both prompts on the 40 saved inputs (evidence.log L3); it cannot rank the choices because both pass all 40."), set()),
+    ("O18b OI-1073 CONTROL action only Rob can run, Recommended with measured basis: passes", row("Rob", OPTIONS_ONLY.replace("(a) apply it, (b) leave the row as it is", "(a) Rob runs the close on his Mac, (b) leave it open") + " Recommended: (a), because all three judged rows meet the closes-when test (evidence.log L3)."), set()),
 ]
 bad = 0
 for name, text, want in cases:

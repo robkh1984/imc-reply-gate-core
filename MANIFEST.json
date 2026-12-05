@@ -1,7 +1,7 @@
 {
  "files": {
   ".claude-plugin/plugin.json": "4a14b857d1b7fe4afd535646ab9717d9ec8ee1570483c84e1c3d67bad7c4626f",
-  "CORE-RELEASE.txt": "deb453a0398da3b2a87ac29ac6ec0402dcd95154b4787592df97eaa2cabf00ac",
+  "CORE-RELEASE.txt": "084283373288d997b283b3d80465680386cf726dbc748f7fc3493337381885f3",
   "checker/.jargon-terms.tsv": "5ba32fb081a60d0d79e827317671edb202a677686004a42f7a262638af3cc412",
   "checker/.sent-mismatch-ack.tsv": "7ed8ce5da018d042da79c056598dd2b9477f59beb1ec171814540c1bf24dd6ee",
   "checker/acronym_check.py": "a6886d54e0ada7f2c1b7e0cd81f1db83b4a96d948b3741ed1297ed646b708184",
@@ -16,7 +16,7 @@
   "checker/closingcheck.py": "b571fcf5f11bc8c0d4d55184d84dc1e381b1df7f86e65cd935cb563e58d83c12",
   "checker/closingunstamped_selftest.py": "cd0bd1b56c3865d7b23c3bafb76c601cfe242935a9a253a9bd4f7b5cd32e3586",
   "checker/corrwaiver_selftest.py": "6e766acd0415edf6937bc6610bcebc56afa0f50f8515b410f93bc68dde405715",
-  "checker/decisionrow_selftest.py": "3d510b4b6d2943291ea41165c864c30ff797eaf4fa9130dcde7fb167f3957499",
+  "checker/decisionrow_selftest.py": "d4d99141e4884dbc28fdaa1951c185ad370b4a05c5d92acfc627cafe319b9225",
   "checker/demoted.txt": "b65135e49ab7723430261e53929c299c9b867b382c0c4871d6766e43069891f3",
   "checker/exception_selftest.py": "7fcc2453fd9af5427dd0297c3eedd63775b1420b5e1c89515b87d324fc61b672",
   "checker/fieldclaimcheck.py": "fa6860fc6b75af9f7b791e3755f11db5bc27939a4e70d11945ce1446edcf2b34",
@@ -121,7 +121,7 @@
   "checker/scopecheck.py": "648009bd56d4b9d2fe58eb15de4f9c657aa9cb1f3942ae62736849a41393e59f",
   "checker/sendowned.py": "ab23774bbce075863b91012dec9e7d27fe7a949a9808555155f2ac68a7be2664",
   "checker/sendpath_selftest.py": "c3199566893b2b7681061864107e2aba66aa8b48c7d386c542f7924b533aadea",
-  "checker/sixcol.py": "070d7d4ea0d80e8b2a77fdb23129e106eda3a9605d09bc91616c29c0cc6a8363",
+  "checker/sixcol.py": "b86d9383c73db2f1702f5f67e2f7f8a8af6233540ea35908369bb87d22c9dd19",
   "checker/stopjson_selftest.py": "717dfed76e0496f8422c04178a7ef130cbc77ef74a174450ab4ed1c2137c621a",
   "checker/stoprow_selftest.py": "47ef9df36f0ef4e3760f97b171bd6711c843233e52ef0f988009cff641be2ecc",
   "checker/stopsend_selftest.py": "1db4009e684449c0c27ef2d50c94c16d362834d50360d8e5a4352591c4705e18",
@@ -145,9 +145,9 @@
   "hooks/preaction.py": "d07c4785dbfd4e2600b2667a4cd0a85136e5271d7989cbb3e179d1444df8e3b0",
   "hooks/refusallog.py": "ee913ee9de127a8d113897e1e35b482e665d62ac1798cbbfcbe58f0d1d2dd09c",
   "hooks/releaselock.py": "8efd2a75bc97837ce962d7cce02c6d19afc61ffb6ea3cc472b2813a2fa1dca24",
-  "hooks/reviewer-rubric.txt": "c7fcf873ee9e2f2eb8d3ebebd0f8e95d7c6dd91f69bced48904a2b4e134bb764",
+  "hooks/reviewer-rubric.txt": "4aeb8bc55cc6fa60929e2001b0e366f9cc759bb8791588d2532f4c34e8743d84",
   "hooks/reviewpanel.py": "d330db1faa5d2355c2fa66fc863d21387142904966cac979913978be143548cc"
  },
- "serial": 58,
- "version": "0.4.56"
+ "serial": 59,
+ "version": "0.4.57"
 }
