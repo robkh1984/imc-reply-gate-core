@@ -3567,11 +3567,20 @@ def _id_named(t, m):
     return False
 
 
+_WAIT_FORM_BEFORE = re.compile(r"\bwaits until\s+\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})\s*\(\s*$")
+
+
 def check_id_name(text):
     t = _id_name_blank(text)
     bad = []
+    named = {m.group(0) for m in _ID_NAME_RX.finditer(t) if _id_named(t, m)}
     for m in _ID_NAME_RX.finditer(t):
         if not _id_named(t, m):
+            # serial 56 (O17): 'BLOCKED: waits until <ISO time> (trig_...)' is the form the gate requires for a wait
+            # on a scheduled task (serial 54), so the id there cannot carry its name; it passes when the same reply
+            # names that id elsewhere ('"Task title" (trig_...)').
+            if m.group(0) in named and _WAIT_FORM_BEFORE.search(t[max(0, m.start() - 80):m.start()]):
+                continue
             bad.append(m.group(0))
     if bad:
         seen = []
@@ -5382,6 +5391,8 @@ def _selftest():
         ("SELFCHECK fires on a drops to in a reply with no table (Rob 2026-11-03 10:18 PM PST)", "Done.\n\nSELF-CHECK: thorough: yes - read all; confidence: 8/10 in the recommendations and next steps, drops to 4 if X.\n", "SELFCHECK", True),
         ("SELFCHECK fires on thorough: no even when it names the unread source and the failed call (Rob 12:10 PDT)", _rc_text([("A. CAUSE: x (measured).", "Claude")], sc="thorough: no - NOT READ: the export of session X; BLOCKED: read_file returned permission denied; confidence: 5/10 in the recommendations and next steps, drops to 3 if X."), "SELFCHECK", True),
         ("ID-NAME fires on a bare register id", "OI-0059 is open.\n", "ID-NAME", True),
+        ("ID-NAME serial 56 wait form passes when the reply names the task", "The task \"O17 check\" (trig_015F3f6tfHmHX8QLeeA4W3YE) runs Monday.\nBLOCKED: waits until 2026-12-07T10:13:00-08:00 (trig_015F3f6tfHmHX8QLeeA4W3YE).\n", "ID-NAME", False),
+        ("ID-NAME serial 56 wait form with the task never named still fires", "BLOCKED: waits until 2026-12-07T10:13:00-08:00 (trig_015F3f6tfHmHX8QLeeA4W3YE).\n", "ID-NAME", True),
         ("ID-NAME fires on a bare session id", "Session session_018nNiPnBytaJtATmK3QyqXE wrote it.\n", "ID-NAME", True),
         ("ID-NAME accepts an id followed by its name in parentheses",
          "OI-0059 (wrong times in five register rows) is open.\n", "ID-NAME", False),

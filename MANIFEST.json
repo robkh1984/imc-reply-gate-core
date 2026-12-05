@@ -1,7 +1,7 @@
 {
  "files": {
   ".claude-plugin/plugin.json": "4a14b857d1b7fe4afd535646ab9717d9ec8ee1570483c84e1c3d67bad7c4626f",
-  "CORE-RELEASE.txt": "66d62aff984220283262f8ccad02853818fb0cd1caed2acc37b0f34ef12c5bbb",
+  "CORE-RELEASE.txt": "f144b9d40d0f24e5b95a08a0a5b7b87d3f0dc8563631b0f93b6538a2f901b36f",
   "checker/.jargon-terms.tsv": "5ba32fb081a60d0d79e827317671edb202a677686004a42f7a262638af3cc412",
   "checker/.sent-mismatch-ack.tsv": "7ed8ce5da018d042da79c056598dd2b9477f59beb1ec171814540c1bf24dd6ee",
   "checker/acronym_check.py": "a6886d54e0ada7f2c1b7e0cd81f1db83b4a96d948b3741ed1297ed646b708184",
@@ -109,7 +109,7 @@
   "checker/recsupported_selftest.py": "70e3f1a5bee7e72f9a61218f30ff79d359d8bf060e9106aa0d0bd4ffae07380f",
   "checker/relevance_selftest.py": "6cd094189dd1b6448b6255b22c05a891a183c87cabba2813e5935bd1b3018192",
   "checker/replaycheck.py": "f2e34eb81fd9c86eb0aa6a56dff52d13129cd89755f840e80bc58f3bacad24fd",
-  "checker/replycheck.py": "9e0052505a436642898d522793d4f9434558e49e744cdae02133fc34347f3e32",
+  "checker/replycheck.py": "8fa41d7ac71adae5856ec41e067d5a5a0fc96409c9f8b40294480dc20a536e4a",
   "checker/retired.txt": "f69f7423a9a70adac1109abff2fc4b7b7ef5fa80ed508ac61bff2a92eb3c3108",
   "checker/retired_selftest.py": "baffba4390ca91c3346a00d296d11775a8d34992aa68f98e34f7b73bd112f9c1",
   "checker/reviewbind979_selftest.py": "b627c5fbd3d0dada70e2c1ecf7f0583f60c0e201b876c77cb27b7f4c9f4d7345",
@@ -146,6 +146,6 @@
   "hooks/reviewer-rubric.txt": "c7fcf873ee9e2f2eb8d3ebebd0f8e95d7c6dd91f69bced48904a2b4e134bb764",
   "hooks/reviewpanel.py": "d330db1faa5d2355c2fa66fc863d21387142904966cac979913978be143548cc"
  },
- "serial": 55,
- "version": "0.4.53"
+ "serial": 56,
+ "version": "0.4.54"
 }
