@@ -122,13 +122,52 @@ def demoted_codes(path=None):
     return out
 
 
-def _log_demoted(hits):
+def _session_id(sid=None):
+    """OI-1034 (found 2026-12-04): 256 of 262 demotion-log lines carried '-' for the session, because the id came only from
+    CLAUDE_CODE_SESSION_ID or CLAUDE_SESSION_ID and a Desktop Commander shell on the Mac sets neither. Order: the id the
+    caller holds (the hook payload's session_id), the environment, then the name of the transcript transcript_util finds
+    (the harness names it <session id>.jsonl). '-' only when none of those exists."""
+    sid = sid or _os.environ.get("CLAUDE_CODE_SESSION_ID") or _os.environ.get("CLAUDE_SESSION_ID")
+    if sid:
+        return sid
+    try:
+        import sys as _sys, glob as _glob, time as _time
+        if HERE not in _sys.path:
+            _sys.path.insert(0, HERE)
+        import transcript_util as _tu
+        tp = _tu.find_transcript()
+        mine = _glob.glob(_os.path.join(_os.path.expanduser("~/.claude/projects"), re.sub(r"[^A-Za-z0-9]", "-", _os.getcwd()), "*.jsonl"))
+        if mine and not _os.environ.get("REPLY_GATE_TRANSCRIPT"):
+            tp = max(mine, key=_os.path.getmtime)   # the project folder of this cwd, not the newest transcript anywhere
+        if tp and _os.path.basename(tp).endswith(".jsonl"):
+            uid = _os.path.basename(tp)[:-len(".jsonl")]
+            # Review finding 15: find_transcript() returns the NEWEST transcript when no session id is known, and with concurrent
+            # sessions that may be another session's. The bare id is used only when the file is the one this cwd's project folder
+            # holds, was named by REPLY_GATE_TRANSCRIPT, or is the only transcript there is; otherwise the id is labelled
+            # inferred ('tx:<uuid>') so a demotion line is never filed silently under another session's id.
+            folder = _os.path.basename(_os.path.dirname(tp))
+            allt = _glob.glob(_os.path.expanduser("~/.claude/projects/*/*.jsonl"))
+            if _os.environ.get("REPLY_GATE_TRANSCRIPT") == tp or len(allt) == 1:
+                return uid
+            if folder == re.sub(r"[^A-Za-z0-9]", "-", _os.getcwd()):
+                # Review round 2, N12: two concurrent sessions in the same repo share this folder, and the newest transcript there
+                # may be the sibling's. More than one transcript modified in the last 24 hours means the id is a guess: label it.
+                _now = _time.time()
+                recent = [f for f in mine if _now - _os.path.getmtime(f) < 86400]
+                return uid if len(recent) <= 1 else "tx:" + uid
+            return "tx:" + uid
+    except Exception:
+        pass
+    return "-"
+
+
+def _log_demoted(hits, session_id=None):
     if not hits:
         return
     try:
         _os.makedirs(_os.path.dirname(DEMOTE_LOG), exist_ok=True)
         ts = _dt.datetime.now().astimezone().isoformat(timespec="seconds")
-        sid = _os.environ.get("CLAUDE_CODE_SESSION_ID") or _os.environ.get("CLAUDE_SESSION_ID") or "-"
+        sid = _session_id(session_id)
         with open(DEMOTE_LOG, "a", encoding="utf-8") as fh:
             for c, m in hits:
                 fh.write("%s\t%s\t%s\t%s\n" % (ts, sid, c, m.replace("\t", " ").replace("\n", " ")[:300]))
@@ -237,6 +276,57 @@ def norec_measured(sentence):
                 for m in NORECO_TRIED.finditer(sentence))
     return (tried and bool(NORECO_RANK.search(sentence)) and bool(NORECO_TIE.search(sentence))
             and not NORECO_BLOCKER.search(sentence))
+# OI-1217 (recurrence of OI-1044, Rob's judge run 2026-12-07): a 'No recommendation:' that uses tie wording still passes
+# serial 59 when the row's own Unknown names work the run could have done ('since this run built no candidate list'): the
+# tie is a form, and the stated unknown is a blocker, not something no run can measure. The Unknown clause of a row that
+# opts out of a recommendation must not say the run left that work undone.
+NORECO_UNDONE = re.compile(r"\b(?:built|made|ran|read|measured|tried|compared|counted|checked|tested|opened|queried|collected|gathered|listed)\s+(?:no|none|nothing)\b|"
+                           r"\bno (?:candidate|comparison|baseline|sample) (?:list|set|table)\b|"
+                           r"\b(?:this run|the run|i|we)\s+(?:did not|didn't|has not|hasn't|have not|haven't|never|could not|couldn't)\s+(?:\w+\s+){0,2}?"
+                           r"(?:build|built|run|ran|measure|read|compare|count|check|test|open|query|collect|gather|list)\b|"
+                           r"\bnot yet (?:built|run|measured|read|compared|counted|checked|tested|opened|queried|collected|gathered|listed)\b", re.I)
+
+
+def norec_unknown_undone(rec):
+    """OI-1217: the sentence that follows 'Unknown' in a decision row, when it says the run left the work undone; else ''."""
+    m = re.search(r"\bunknown\b([^.!?]*)", rec, re.I)
+    if m and NORECO_UNDONE.search(m.group(1)):
+        return (m.group(0)).strip()
+    return ""
+
+
+# OI-1043: five rows that each said 'No recommendation:' and cited one character-count line passed, because the cited line
+# only has to exist. A line whose command only counts size (wc, ls, stat, du) measures no property that separates two
+# choices (placeholders kept, containment of the old wording), so it cannot be the run that shows no run can rank them.
+SIZE_CMD_RE = re.compile(r"^\s*(?:wc|ls|stat|du)\b")
+
+
+_CMD_PREFIX_RE = re.compile(r"^\s*(?:(?:timeout|nice|ionice)(?:\s+-{1,2}[\w=.-]+)*(?:\s+\d+(?:\.\d+)?[smhd]?)?\s+|env\s+(?:-\S+\s+)*(?:\w+=\S*\s+)*|"
+                            r"(?:\w+=\S*\s+)+|(?:time|command|builtin|exec|sudo|nohup|stdbuf(?:\s+-\w+)*)\s+|(?:/usr)?/bin/|/usr/local/bin/)")
+_CMD_NEUTRAL_RE = re.compile(r"^\s*(?:cd|pushd|popd|export|set|unset|true|:)\b")
+
+
+def _strip_cmd_prefix(seg):
+    """Review finding 13: drop cd, timeout, env, time, nice, sudo and absolute-path prefixes from one command segment before
+    it is matched, so 'cd x && wc -c a b' and 'timeout 5 wc -c a' are still size-only. A cd/export-only segment returns None."""
+    if _CMD_NEUTRAL_RE.match(seg):
+        return None
+    prev = None
+    while prev != seg:
+        prev, seg = seg, _CMD_PREFIX_RE.sub("", seg, count=1)
+    return seg
+
+
+def size_only_line(body):
+    """True when the evidence.log line's command is only size-counting commands (wc, ls, stat, du)."""
+    f = body.split("\t")
+    cmd = next((x for x in f if x.startswith("cmd=")), "")
+    cmd = re.sub(r"^cmd=(?:command=)?", "", cmd)
+    segs = [_strip_cmd_prefix(x) for x in re.split(r"\||;|&&|\\n", cmd) if x.strip()]
+    segs = [x for x in segs if x is not None]   # a bare `cd` / `export` segment measures nothing and is neutral
+    return bool(segs) and all(SIZE_CMD_RE.match(x) for x in segs)
+
+
 DECISION_CHOICES_RE = re.compile(r"\b(choices?|options?)\b|\(a\)[\s\S]*\(b\)", re.I)
 DECISION_LEAN_RE = re.compile(r"\b(lean(?:s|ing)?|i recommend|recommend(?:s|ed)?|suggest(?:s|ed)?|prefer(?:s|red|able)?|"
                               r"should|go with|approve it|my pick|best option|i would|i'd)\b", re.I)
@@ -333,7 +423,7 @@ def evidence_fails(text, log=None):
     rows = new_table_rows(text)
     if not rows:
         return []
-    out, cites, qclaims = [], {}, {}
+    out, cites, qclaims, noreco_cites = [], {}, {}, {}
     for rid, c in rows:
         if len(c) != 6:
             out.append(("TABLE-SHAPE", "row %s has %d cells; the table is '%s' (6 cells)" % (rid, len(c), NEW_HEADER_TEXT)))
@@ -406,6 +496,16 @@ def evidence_fails(text, log=None):
                 out.append(("DECISION-NO-RECO", "row %s gives choices but no recommendation (Rob 2026-11-29: 'These are "
                             "not recommendations. These are options'): add 'Recommended: (x) because <measured basis> "
                             "(evidence.log Ln).' or 'No recommendation: <why no run can support one>.'" % rid))
+            if norec and not reco:
+                _undone = norec_unknown_undone(rec)
+                if _undone:
+                    out.append(("DECISION-NO-RECO", "row %s says 'No recommendation:' but its own Unknown names work this run "
+                                "could do (%r). A blocker is not an unknown no run can measure, and tie wording does not "
+                                "change that (OI-1217, recurrence of OI-1044): do the work, then write 'Recommended: (x) "
+                                "because <result> (evidence.log Ln).' or state only what no run can measure." % (rid, _undone[:80])))
+                _nc = _expand(" ".join(m.group(1) for m in CITE_RE.finditer(norec[0])))
+                if _nc:
+                    noreco_cites[rid] = _nc
             rest = " ".join(x for x in sents if x not in reco and x not in norec)
             lean = DECISION_LEAN_RE.search(rest)
             if lean:
@@ -456,6 +556,13 @@ def evidence_fails(text, log=None):
         if missing:
             out.append(("REC-NO-EVIDENCE", "row %s cites evidence.log line(s) %s that do not exist (the log holds %d lines)"
                         % (rid, ", ".join("L%d" % x for x in missing), n)))
+        # OI-1043: a 'No recommendation:' whose every cited line only counts size measured no property of the choices.
+        _nc = noreco_cites.get(rid, [])
+        if _nc and not forged and not missing and all(size_only_line(bodies.get(x, "")) for x in _nc):
+            out.append(("DECISION-NO-RECO", "row %s says 'No recommendation:' and cites only size-counting lines (%s: wc, ls, "
+                        "stat or du). A size line measures no property that separates the choices. Measure what can be measured "
+                        "(placeholders kept, the old wording contained, a diff or a score) and cite that line, or state only what "
+                        "no run can measure (OI-1043, recurrence of OI-1044)" % (rid, ", ".join("L%d" % x for x in _nc))))
         # O10 serial 46 (OI-0823, Rob 2026-11-27 'Are these recommendations measured and tested?'): a Rob row that
         # recommends on a QUALITY claim (improves, clearer, better ...) must cite a run that measures quality (a score,
         # a rating, a reviewer or grader verdict, an agreement rate). Cited runs that only show the edit applies, copies
@@ -469,6 +576,9 @@ def evidence_fails(text, log=None):
                             "only what the mechanics run shows (OI-0823)" % (rid, qclaims[rid][:60],
                                                                               ", ".join("L%d" % x for x in nums))))
     return out
+
+
+WRAPPER_TAG_RE = re.compile(r"^\s*</?routine_summary>\s*$", re.I)
 
 
 def table_last_fails(text):
@@ -494,7 +604,9 @@ def table_last_fails(text):
         in_tbl = False
     if not seen:
         return []
-    tail = [l for l in lines[last_tbl_end + 1:] if l.strip()]
+    # OI-1083: the scheduled-run harness tells every run to wrap its PushNotification in <routine_summary> ... </routine_summary>;
+    # a line that is only that closing tag is the wrapper, not text after the table.
+    tail = [l for l in lines[last_tbl_end + 1:] if l.strip() and not WRAPPER_TAG_RE.match(l)]
     if tail:
         return [("TABLE-NOT-LAST", "%d line(s) follow the table, starting %r. Rob 2026-11-26: the table is the last thing in "
                  "the reply and nothing follows it; move this text above the table" % (len(tail), tail[0].strip()[:80]))]

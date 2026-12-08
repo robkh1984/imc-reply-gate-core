@@ -24,7 +24,20 @@ WARNS = []
 INFO = []
 
 
+# OI-0537 (measured 2026-11-20): a review record's requirements were disclosed one failure at a time (no file, then
+# DRAFT-SHA256, then VERIFIED:, then the numbered findings: four runs, five drafts of one reply). Every REVIEW-RECORD
+# failure now ends with the whole record contract and the command that writes a conforming record.
+_RR_CONTRACT = (" FULL RECORD CONTRACT (all at once): <draft>.review holds, in order, 'DRAFT: <draft file name>', "
+                "'DRAFT-SHA256: <64 hex of the reviewed bytes>', 'FINDINGS: <n>', n numbered finding lines, "
+                "'RECOMMENDATION-CHECK:' and a 'VERIFIED:' section, at least 400 bytes, not a byte copy of another draft's "
+                "record; with findings > 0 against this exact text the draft is fixed and re-reviewed. Write it with "
+                "`python3 checker/ledgerreview.py --record <draft> <reviewer output file>`, which adds the DRAFT and "
+                "DRAFT-SHA256 lines and keeps <draft>.reviewed. precheck.py --contract lists every other requirement.")
+
+
 def fail(code, msg):
+    if code == "REVIEW-RECORD" and "FULL RECORD CONTRACT" not in msg:
+        msg += _RR_CONTRACT
     FAILS.append((code, msg))
 
 
@@ -140,7 +153,12 @@ CLAIM_RE = re.compile(SYSTEM_NOUN + r"\b[^.]{0,60}?\b" + CLAIM_VERB + r"\b")
 # in the dangerous direction - it cannot produce a false PASS, but it produces false
 # alarms that train the reader to discount the channel, which is how a real one gets waved
 # through. An em dash, an en dash and a hyphen are all accepted now.
-CHECKED_RE = re.compile(r"^\s*(?:[-*>]\s*)?(?:\*\*)?CHECKED\s*(?::|\u2014|\u2013|-)", re.I | re.M)
+# OI-0533: Rob's instruction says only "Put each CHECKED command in backticks" and shows no separator,
+# so the colonless form 'CHECKED 18:22 PST `cmd` -> rc 0' is how evidence is naturally written, and a
+# draft carrying 16 of them was counted as 2. A bare CHECKED followed by a CLOCK TIME or ISO DATE is
+# an evidence line too. It is NOT widened to any following word: 'CHECKED the ledger 89 rows' is
+# prose and must stay unmatched (its control sits in the selftest block below).
+CHECKED_RE = re.compile(r"^\s*(?:[-*>]\s*)?(?:\*\*)?CHECKED(?:\s*(?::|\u2014|\u2013|-)|(?=\s+(?:\d{1,2}:\d{2}|\d{4}-\d{2}-\d{2})\b))", re.I | re.M)
 
 
 # *** INLINE EVIDENCE COUNTS AS A CITATION. ROB APPROVED 2026-09-30 19:10 PDT. ***
@@ -247,7 +265,7 @@ def _table_claim_cells(text):
     Status, Recommendation and Pros/Cons cells are taken verbatim as claim candidates.
     """
     out = []
-    for m in TABLE_ROW.finditer(text):
+    for m in _ns_row_matches(text):
         cells = [c.strip() for c in m.group(2).split("|")]
         while cells and cells[-1] == "":
             cells.pop()
@@ -748,10 +766,21 @@ _DONE_STATE = re.compile(r"\b(?:is|are|was|were)\s+(?:now\s+)?(?:done|fixed|save
 _DONE_SKIP = re.compile(r"\b(?:not|never|no|none|nothing|no longer|n't|cannot|unless|if|would|will|should|could|once|until|before|after i|to be)\b|^(?:PROJECT OBJECTIVE|OBJECTIVE|ALL OBJECTIVES DONE|PRE-SEND REVIEW|HANDOFFS|BLOCKED|SELF-CHECK|CORRECTION)\b|^\|", re.I)
 
 
+# Review round 2, N11: a span counts as the named call only when it looks like one run: a path, or an executable name WITH arguments
+# (an interpreter and a script, a tool and its flags). A bare English word or data file ('test', 'go', 'open', 'notes.md') is a token.
+_CMD_SPAN = re.compile(
+    r"^\s*(?:\$\s*)?(?:(?:sudo|env|time|timeout\s+\d+)\s+)*(?:(?:\.{0,2}|~)?/[\w./~-]+|[\w.-]+(?:/[\w.-]+)+|"
+    r"(?:python3?|pip3?|node|npm|npx|yarn|git|gh|grep|egrep|rg|ls|cat|head|tail|wc|sed|awk|find|diff|cmp|curl|wget|bash|sh|zsh|make|pytest|jq|"
+    r"test|echo|printf|stat|sort|uniq|cut|tr|xargs|cd|cp|mv|rm|mkdir|touch|chmod|ssh|scp|rsync|docker|cargo|go|ruby|perl|php|tsc|sqlite3|"
+    r"sha256sum|shasum|md5sum|ps|kill|tar|zip|unzip|open|claude|osascript|plancheck|precheck|replycheck|gates)\b[\w./-]*\s+\S)", re.I)
+
+
 def check_done_claim(text):
     body = re.sub(r"```.*?```", " ", text, flags=re.S)
     body = re.sub(r"\"[^\"\n]{0,400}\"", " ", body)
-    body = re.sub(r"`[^`\n]+`", "`CODE`", body)
+    # Review finding 8: only a span that looks like a COMMAND (an executable name, a path or a script file) is the named call.
+    # Any other span ('I fixed it, `x` returned 0.') is a token, not a call, and is blanked to plain text so it cannot supply one.
+    body = re.sub(r"`([^`\n]+)`", lambda m: "`CODE`" if _CMD_SPAN.match(m.group(1)) else "(snippet)", body)
     inline = set(inline_evidence_text(text))
     pools = [_words(ln) for ln in text.splitlines() if CHECKED_RE.match(ln)]
     bad = []
@@ -1415,7 +1444,7 @@ def check_test_field(text):
                 ri = i
                 break
     missing_test, hollow, missing_fails, restated = [], [], [], []
-    for m in TABLE_ROW.finditer(text):
+    for m in _ns_row_matches(text):
         cells = [c.strip() for c in m.group(2).split("|")]
         while cells and cells[-1] == "":
             cells.pop()
@@ -1605,7 +1634,7 @@ def _rec_rows(text):
                 ri = i
                 break
     out = []
-    for m in TABLE_ROW.finditer(text):
+    for m in _ns_row_matches(text):
         cells = [c.strip() for c in m.group(2).split("|")]
         while cells and cells[-1] == "":
             cells.pop()
@@ -2024,6 +2053,15 @@ def check_scope_vs_claim(text):
         if "universal negative" in sent.lower():
             continue
         before = sent[:m.start()]
+        # OI-0564: a match inside a code span is quoted tool output, not Claude's own assertion.
+        # Backticked shell output is how a measured absence is reported here, so an odd backtick
+        # count before the match means it sits inside a span. An unquoted claim still fires.
+        # Review finding 9: odd before AND a closing backtick after the match, so one stray unbalanced backtick earlier in the
+        # sentence no longer silences an asserted universal negative.
+        # Review round 2, N10: and the backticks AFTER the match are odd too (its own closing backtick), so the opening backtick of a
+        # later, unrelated span ('The `ls output said: no file anywhere ..., as `grep` showed.') does not count as the closing one.
+        if before.count("`") % 2 and sent[m.end():].count("`") % 2:
+            continue
         if (before.count('"') % 2) or (before.count("'") % 2) or ("\u201c" in before and "\u201d" not in before):
             continue
         fail("SCOPE-VS-CLAIM",
@@ -2153,7 +2191,7 @@ def check_owner_pronoun(text):
     Only a whole-cell pronoun fires. "Rob" and "Claude" pass; so does any cell that
     merely contains the word, because the defect is the pronoun STANDING AS the name."""
     bad = []
-    for m in TABLE_ROW.finditer(text):
+    for m in _ns_row_matches(text):
         cells = [c.strip() for c in m.group(0).strip().strip("|").split("|")]
         if len(cells) < 4:
             continue
@@ -2183,7 +2221,7 @@ def check_open_row_link(text):
     there; a row with genuinely nothing to open says NO-ARTIFACT and says it out loud.
     That escape hatch is the point: it converts a silent omission into a written claim."""
     bad = []
-    for m in TABLE_ROW.finditer(text):
+    for m in _ns_row_matches(text):
         row = m.group(0)
         cells = [c.strip() for c in row.strip().strip("|").split("|")]
         if len(cells) < 3:
@@ -2842,6 +2880,53 @@ SECTION_ME = re.compile(r"^\s*\*?\*?claude can do now", re.I | re.M)
 TABLE_ROW = re.compile(r"^\|\s*(\d+)\s*\|(.+)$", re.M)
 
 
+# *** OI-0531 / OI-0549: ONE SCOPED ACCESSOR FOR EVERY NEXT-STEPS ROW READ. *** A reply may carry a findings
+# table above the next-steps table; TABLE_ROW.finditer over the whole text read the findings rows as phantom
+# next-steps rows and _header_map took the findings table's header, so the gate named rows Rob could not see.
+# A next-steps table is a `| # | ... |` header whose first column is Item or Issue / Risk (the 7-column
+# '| # | Issue / Risk | Action | Owner | ...' shape and the 3-column '| # | Item | Owner |' shape both qualify),
+# plus the contiguous `|` lines under it. A reply with no such header keeps the whole-text read (the
+# header-less fallback in _table_rows).
+_NS_HDR = re.compile(r"^\|\s*#\s*\|(.+)\|\s*$")
+
+
+def _ns_scope(text):
+    lines = text.split("\n")
+    keep, i = [], 0
+    found = False
+    fallback = False
+    while i < len(lines):
+        m = _NS_HDR.match(lines[i])
+        if not m:
+            i += 1
+            continue
+        # Review finding 7: scope by the table's SHAPE (first column after # is Item or Issue / Risk), not by the word "owner"
+        # in any `| # |` header. Owner-in-any-header let an empty decoy '| # | Note | Owner |' take every row of a real table
+        # whose header lacks Owner out of scope, and read a findings table that has an Owner column as next-steps rows.
+        # Review round 2, N13: a header with NO data rows is never the next-steps table (an empty '| # | Item | Owner |' decoy
+        # ahead of the real '| # | Task | Action | ... |' table), and when a `| # |` table that holds rows and carries an Action or
+        # Recommendation column is left OUT of scope, the gate cannot tell which table is the next-steps one, so it reads all of
+        # the text, as serial 60 did. A findings table without those columns (OI-0531, OI-0549) is still left out.
+        j = i
+        while j < len(lines) and lines[j].lstrip().startswith("|"):
+            j += 1
+        cols = [c.strip().lower() for c in m.group(1).split("|")]
+        cols = [c for c in cols if c]
+        data = [x for x in lines[i + 1:j] if not re.match(r"^\s*\|[\s:|-]+\|?\s*$", x)]
+        if cols and (cols[0] == "item" or cols[0].startswith("issue")) and data:
+            found = True
+            keep.extend(lines[i:j])
+        elif data and any(c.startswith(("action", "recommend")) for c in cols):
+            fallback = True
+        i = max(j, i + 1)
+    return "\n".join(keep) if found and not fallback else text
+
+
+def _ns_row_matches(text):
+    """TABLE_ROW matches drawn only from the next-steps table(s) of the reply."""
+    return TABLE_ROW.finditer(_ns_scope(text))
+
+
 # *** REWRITTEN 2026-08-26. THE PARSER ONLY UNDERSTOOD THE RETIRED SIX-COLUMN TABLE. ***
 # SUMMARY-SPEC.md, ruled by Rob 2026-08-25, retires that header and specifies a THREE-column
 # table - `| # | Item | Owner |` - with one labelled block per OPEN row carrying Status,
@@ -2869,7 +2954,7 @@ def _header_map(text):
     breaks silently on every format change, and this file has now seen five of them.
     THE HEADER IS THE ONLY THING THAT KNOWS WHAT THE COLUMNS MEAN, so read it.
     """
-    m = re.search(r"^\|\s*#\s*\|(.+)\|\s*$", text, re.M)
+    m = re.search(r"^\|\s*#\s*\|(.+)\|\s*$", _ns_scope(text), re.M)
     if not m:
         return None
     names = [c.strip().lower() for c in m.group(1).split("|")]
@@ -2897,7 +2982,7 @@ def _table_rows(text):
     only as a fallback for a reply that carries a table with no header line."""
     out = []
     hdr = _header_map(text)
-    for m in TABLE_ROW.finditer(text):
+    for m in _ns_row_matches(text):
         cells = [c.strip() for c in m.group(2).split("|")]
         while cells and cells[-1] == "":
             cells.pop()
@@ -3368,6 +3453,57 @@ def check_presend_review(text):
                  "RECOMMEND (OI-0808)." % (rp, _rv.group(1)[:90]))
 
 
+# OI-0685 (core serial 61): SELF-EXEMPT. F-1203 (2026-11-23): a reply said 'I skipped the reviewer round and precheck' and
+# sent a table. PRE-SEND-REVIEW reads that wording only inside a PRE-SEND REVIEW line, which the 6-column format no longer
+# has, and the record checks run only on the stamp path, so the admission passed every check and the Stop hook caught the
+# reply after it was on Rob's screen. A first-person statement that the review or precheck was skipped, or that the reply
+# was sent without one, fails wherever it stands (outside code fences and outside quotation marks, so a row that quotes the
+# sentence as the defect still passes). A skip explained by a failed call, citing its evidence.log line or quoting the
+# tool's error, is a blocker report and passes: the reviewer panel's own failure message tells the session to say so.
+# Review finding 5 (core serial 61): the object is now one of the gate's own steps, not any word 'review' ('I did not change the PR
+# review comments', "the code review tool's old prompt" and 'the review date' are not skipped gate steps), and the exempting
+# citation must sit in the same sentence as the skip AND say the call failed: 'I skipped the reviewer, see evidence.log L1 for
+# unrelated stuff' is not a blocker report.
+_SE_OBJ = (r"(?:reviewer(?![’']s?\b)|pre-send|precheck(?:\.py)?|reply[- ]gate|"
+           r"review(?=\s*(?:[.,;:)!]|$|\s(?:and|or|round|step|panel|pass|record|since|as|because)\b)))")
+_SELF_EXEMPT = re.compile(
+    r"(?<![\"'`“‘\w])(?:I|we)\s+(?:(?:have|had|am|are)\s+)?"
+    r"(?:(?:skipped|skipping|bypassed|omitted|forgot|left\s+out|did\s*n[o’']t|did\s+not|haven[’']t|have\s+not|hadn[’']t|had\s+not|"
+    r"(?:chose|decided|elected|opted)\s+not\s+to)\s+(?:to\s+)?(?:run|do|use|launch|bother|have|get)?"
+    r"[^.,;:\n|]{0,60}?\b" + _SE_OBJ +
+    r"|(?:sent|send|sending|posted|posting)\b[^.,;:\n|]{0,60}?\bwithout\b[^.,;:\n|]{0,30}?\b" + _SE_OBJ + r")", re.I)
+# round 2 N9: the passive form, 'The reviewer and precheck were skipped by me.'
+_SELF_EXEMPT_PASSIVE = re.compile(
+    r"(?<![\"'`“‘\w])" + _SE_OBJ + r"[^.;:\n|]{0,40}?\b(?:was|were|got|been|is|are)\s+(?:not\s+run\s+|never\s+run\s+)?(?:skipped|bypassed|omitted|left\s+out)\b[^.;:\n|]{0,15}?\bby\s+(?:me|us)\b", re.I)
+_SE_QUOTED_ERR = re.compile(r"[\"“](?![^\"”\n]{0,200}\b(?:no|not|without|never|zero|0)\s+(?:\w+\s+){0,2}(?:denied|refused|error|errors|timed out|unreachable))"
+                            r"[^\"”\n]{0,200}\b(?:denied|refused|error|timed out|unreachable)\b[^\"”\n]*[\"”]", re.I)
+_SE_CITE = re.compile(r"evidence\.log\s+L\d+", re.I)
+_SE_FAILED = re.compile(r"\b(?:denied|refused|refusal|errored|error|failed|failure|timed out|unreachable|blocked)\b", re.I)
+
+
+def _self_exempt_explained(ln, start):
+    """The skip is a blocker report only when its own sentence quotes the tool's error, or cites an evidence.log line together
+    with a failure word."""
+    lo = max([m.end() for m in re.finditer(r"[.!?](?:\s|$)", ln[:start])] or [0])
+    mm = re.search(r"[.!?](?:\s|$)", ln[start:])
+    sent = ln[lo:start + mm.start() + 1] if mm else ln[lo:]
+    return bool(_SE_QUOTED_ERR.search(sent) or (_SE_CITE.search(sent) and _SE_FAILED.search(sent)))
+
+
+def check_self_exempt(text):
+    if not (_table_rows(text) or len(text) > 2000 or THOROUGH_LINE.search(text)):
+        return
+    for ln in _outside_fences(text).split("\n"):
+        m = _SELF_EXEMPT.search(ln) or _SELF_EXEMPT_PASSIVE.search(ln)
+        if m and not _self_exempt_explained(ln, m.start()):
+            fail("SELF-EXEMPT",
+                 "the reply says the review or precheck was skipped (%r). OI-0685 / F-1203 (2026-11-23): ONE REVIEW, THEN "
+                 "SEND is not something the reply may exempt itself from. Run the reviewer on this draft and precheck.py, "
+                 "then send the stamped text; if a call failed, say BLOCKED: with the tool's quoted error or its evidence.log "
+                 "line instead of saying the step was skipped." % ln.strip()[:80])
+            return
+
+
 # *** TABLE-LAST, ROB APPROVED 2026-10-14 09:41 PDT, "must apply on every surface" (imc-reply-gate 0.2.4). ***
 # Two checks, both kept in EVERY session by gate.py's ALWAYS_ON, beside RATING-CLOSABLE and NOT-RUN-CLAIM.
 # TABLE-AFTER-REVIEW: when a reply carries both a PRE-SEND REVIEW line and a next-steps table, the review
@@ -3390,6 +3526,11 @@ _RFA_ROWS = re.compile(r"\bfixed\s+rows?\s+(\d+(?!\d)(?:\s*(?:,|and|&)\s*\d+(?!\
 # writes for no fixes; it now counts the same as "fixed: none". "N fixed in text" is the form for a report with no table.
 _RFA_NONE = re.compile(r"\bfixed\s*(?::|\s+rows?)\s*none\b", re.I)
 _RFA_TEXT = re.compile(r"\bfixed\s+in\s+(?:the\s+)?text\b", re.I)
+# OI-0548: a reply that carries a table still has prose-level findings (a miscount, a wrong citation, an overclaim above the table).
+# 'N fixed in text' is refused for it (no row to trace) and 'fixed rows N' needs a changed row, so the only truthful wording for a
+# prose-only fix was missing. 'N fixed above the table (lines A, B)' names the changed lines; each must sit above the table and differ
+# from the kept .reviewed copy.
+_RFA_ABOVE = re.compile(r"\bfixed\s+above\s+the\s+table\b(?:\s*\(?\s*lines?\s+(\d+(?!\d)(?:\s*(?:,|and|&)\s*\d+(?!\d))*))?", re.I)
 
 
 def _outside_fences(text):
@@ -3576,24 +3717,34 @@ _WAIT_FORM_BEFORE = re.compile(r"\bwaits until\s+\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[
 def check_id_name(text):
     t = _id_name_blank(text)
     bad = []
-    named = {m.group(0) for m in _ID_NAME_RX.finditer(t) if _id_named(t, m)}
-    for m in _ID_NAME_RX.finditer(t):
+    all_ms = list(_ID_NAME_RX.finditer(t))
+    named = {m.group(0) for m in all_ms if _id_named(t, m)}
+    named_at = [(m.group(0), m.end()) for m in all_ms if _id_named(t, m)]
+    for m in all_ms:
         if not _id_named(t, m):
             # serial 56 (O17): 'BLOCKED: waits until <ISO time> (trig_...)' is the form the gate requires for a wait
             # on a scheduled task (serial 54), so the id there cannot carry its name; it passes when the same reply
             # names that id elsewhere ('"Task title" (trig_...)').
             if m.group(0) in named and _WAIT_FORM_BEFORE.search(t[max(0, m.start() - 80):m.start()]):
                 continue
-            bad.append(m.group(0))
+            # OI-0565: a repeat in the SAME sentence as a naming of the same identifier does not make the reader hunt
+            # for the name (R287's purpose), so it is exempt. A repeat in a LATER sentence is still bare.
+            if any(i == m.group(0) and e <= m.start() and not re.search(r"[.!?](?:\s|$)|\n", t[e:m.start()])
+                   for i, e in named_at):
+                continue
+            bad.append(m)
     if bad:
-        seen = []
-        for b in bad:
-            if b not in seen:
-                seen.append(b)
+        # OI-0565: say which occurrence of each identifier is the bare one, not only the identifier.
+        desc = []
+        for m in bad:
+            same = [x for x in all_ms if x.group(0) == m.group(0)]
+            nth = same.index(m) + 1
+            ctx = re.sub(r"\s+", " ", t[max(0, m.start() - 25):m.end() + 25]).strip()
+            desc.append("%s (mention %d of %d, near '%s')" % (m.group(0), nth, len(same), ctx))
         fail("ID-NAME",
              "R287 (Rob 2026-10-15 10:04 PDT): every Claude identifier carries its user-facing name or title "
              "next to it in parentheses - 'OI-0059 (wrong times in five register rows)' or '\"Full chat "
-             "title\" (session_...)'. Bare: %s" % ", ".join(seen[:12]) + (" and %d more" % (len(seen) - 12) if len(seen) > 12 else ""))
+             "title\" (session_...)'. Bare: %s" % ", ".join(desc[:12]) + (" and %d more" % (len(desc) - 12) if len(desc) > 12 else ""))
 
 
 # *** OBJECTIVE-SECTIONS, R291 (Rob 2026-10-15 11:12 PDT): "update the table format so that it has each of the
@@ -3665,6 +3816,79 @@ def check_objective_sections(text):
              "headings. " + " | ".join(probs))
 
 
+# *** UNIVERSAL-DONE-NO-COUNT, OI-0719 (measured 2026-11-23, Disability Claim session). ***
+# 'OBJECTIVE 3 - Update every reference to the moved files [DONE 2026-11-19 5:38 PM PST, the index re-read]' was
+# written after editing ONE file; the set of references was never enumerated (three greps later: 11 hits in chat
+# exports, 0 elsewhere). DONE-NO-CALL passed it because a call was named: it tests that a call EXISTS, not that the
+# call COVERS the claim. A DONE objective whose name is universal ('every' or 'all') must therefore state a COUNT in
+# its DONE bracket. The date and the clock are stripped first: the first prototype failed its own positive control
+# because the timestamp supplies the digits.
+_UNIV_NAME = re.compile(r"\b(?:every|all)\b", re.I)
+_DONE_DATE_CLOCK = re.compile(r"\d{4}-\d{2}-\d{2}|\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AaPp][Mm])?")
+_COUNT_TOKEN = re.compile(r"\d|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|hundred|dozen)\b", re.I)
+
+
+_COUNT_STRIP = re.compile(r"\b[A-Z]{1,6}-\d+\b|\bv?\d+(?:\.\d+){1,3}\b|\bv\d+\b", re.I)
+_COUNT_NOUN = (r"(?:hits?|files?|rows?|references?|items?|matches|match|lines?|paths?|entr(?:y|ies)|posts?|records?|pages?|tasks?|findings?|"
+               r"results?|greps?|occurrences?|sites?|places?|instances?|documents?|docs?|scripts?|sections?|cells?|columns?|links?|"
+               r"urls?|ids?|names?|folders?|directories|messages?|replies|tests?|checks?|calls?|runs?|copies|objects?)")
+_COUNT_PHRASE = re.compile(r"(?<![\w.-])(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|hundred|dozen)"
+                           r"\s+(?:(?:of|in|the|all|total|matching|distinct|unique|more|other|open|closed|moved|stale|old|new)\s+){0,2}"
+                           + _COUNT_NOUN + r"\b", re.I)
+
+
+def check_universal_done_count(text):
+    t = _outside_fences(text)
+    for ln in t.split("\n"):
+        m = _OBJ_LINE.match(ln.strip())
+        if not m or not m.group(3).startswith("DONE") or not _UNIV_NAME.search(m.group(2)):
+            continue
+        bracket = _DONE_DATE_CLOCK.sub(" ", m.group(3)[len("DONE"):])
+        # Review finding 11: a count is a number NEXT TO A COUNTED NOUN ('11 hits', 'three references'), outside ids and versions.
+        # '[DONE, checked each one]' and '[DONE, OI-0719 run]' enumerate nothing.
+        bracket = _COUNT_STRIP.sub(" ", bracket)
+        if not _COUNT_PHRASE.search(bracket):
+            fail("UNIVERSAL-DONE-NO-COUNT",
+                 "OBJECTIVE %s ('%s') is a universal claim marked DONE, and its DONE bracket names no count outside the "
+                 "timestamp. A call that covers one item does not cover 'every' or 'all': enumerate the set and write how "
+                 "many it held, e.g. '[DONE 2026-11-19 5:38 PM PST, 11 references found by 3 greps, 1 edited]' (OI-0719)."
+                 % (m.group(1), m.group(2)[:80]))
+
+
+# *** DONE-CONDITION, OI-0768 (measured 2026-11-24, session c0354039). ***
+# An objective was marked DONE without checking each clause of Rob's done condition ('one run moves every closed
+# post the same morning, preflight and replygate pass, the watchdog reads its reports, and OI-0708 closes'); the
+# first close-out draft repeated it with two clauses unmeasured. The reply cannot show Rob's message, so the form is
+# a line 'DONE CONDITION <n>: <clause>; <clause>; ...' naming the clauses of objective n's done condition. When
+# 'OBJECTIVE <n> ... [DONE ...]' stands, every clause must share two distinctive words with a CHECKED line or an
+# inline-evidence sentence in the reply (a one-word clause needs that one word), or the objective is not done.
+# Review finding 10 (OI-0768 is only PARTLY fixed): the check fires only when the reply chooses to write the 'DONE CONDITION <n>:'
+# line, and no per-turn hook text asks for it, so a reply that leaves the line out is not judged. Making it enforce needs a reply form
+# change (a required line, or Rob's done condition carried into the hook), which core cannot make alone; the check stays as it is.
+_DONE_COND_LINE = re.compile(r"^\W*DONE[ -]CONDITION\s+(\d+)\s*:\s*(\S.*)$", re.I)
+
+
+def check_done_condition(text):
+    t = _outside_fences(text)
+    lines = t.split("\n")
+    done_objs = {m.group(1) for m in (_OBJ_LINE.match(ln.strip()) for ln in lines) if m and m.group(3).startswith("DONE")}
+    pools = [_words(ln) for ln in lines if CHECKED_RE.match(ln)] + [_words(s) for s in inline_evidence_text(text)]
+    for ln in lines:
+        m = _DONE_COND_LINE.match(ln.strip())
+        if not m or m.group(1) not in done_objs:
+            continue
+        unmeasured = []
+        for clause in re.split(r"\s*;\s*", m.group(2)):
+            cw = _words(clause)
+            if cw and not any(len(cw & pool) >= min(2, len(cw)) for pool in pools):
+                unmeasured.append(clause.strip()[:90])
+        if unmeasured:
+            fail("DONE-CONDITION",
+                 "OBJECTIVE %s is marked DONE but %d clause(s) of its done condition have no CHECKED line or inline evidence "
+                 "sharing two words with them: %s. Measure each clause, or mark the objective IN PROGRESS (OI-0768)."
+                 % (m.group(1), len(unmeasured), " | ".join(unmeasured[:4])))
+
+
 def check_table_after_review(text):
     t = _outside_fences(text)
     h = NEXT_STEPS_HEADER.search(t)
@@ -3683,6 +3907,8 @@ def check_review_fix_applied(text):
     dp = _os.environ.get("REPLYCHECK_DRAFT")
     if not dp or dp == "-":
         return
+    # round 2 N6: when a clean review of the fixed draft replaced a findings record, the bytes the findings were found in are kept as .reviewed.1
+    _rvp = dp + ".reviewed.1" if _os.path.isfile(dp + ".reviewed.1") else dp + ".reviewed"
     m = _PSR_LINE.search(text)
     if not m:
         return  # PRE-SEND-REVIEW owns a missing line
@@ -3710,12 +3936,12 @@ def check_review_fix_applied(text):
         parts[kind] = int(num) if num.isdigit() else _RFA_NUMW[num.lower()]
     # Coordinator follow-up 2026-10-14: no skip by omission. Fixes claimed with no kept .reviewed copy FAIL;
     # with no fixes claimed ("fixed: none"), there is nothing to trace and a missing copy passes.
-    if not _os.path.isfile(dp + ".reviewed"):
+    if not _os.path.isfile(_rvp):
         if parts["fixed"] > 0 or _RFA_ROWS.search(body):
             fail("REVIEW-FIX-APPLIED",
                  "the PRE-SEND REVIEW line counts %d finding(s) as fixed and there is no %s. Keep the draft the "
                  "reviewer read as <draft>.reviewed so the fixes can be checked."
-                 % (parts["fixed"], _os.path.basename(dp + ".reviewed")))
+                 % (parts["fixed"], _os.path.basename(_rvp)))
         return
     if sum(parts.values()) != n:
         fail("REVIEW-FIX-APPLIED",
@@ -3725,14 +3951,61 @@ def check_review_fix_applied(text):
                                                  parts["cut"], sum(parts.values())))
         return
     rows_m, none_m, text_m = _RFA_ROWS.search(body), _RFA_NONE.search(body), _RFA_TEXT.search(body)
-    if not (rows_m or none_m or text_m):
+    above_m = _RFA_ABOVE.search(body)
+    if not (rows_m or none_m or text_m or above_m):
         fail("REVIEW-FIX-APPLIED",
-             "the PRE-SEND REVIEW line does not say 'fixed rows N, M', 'N fixed in text' or 'fixed: none'. TABLE-LAST: a fix the "
+             "the PRE-SEND REVIEW line does not say 'fixed rows N, M', 'N fixed in text', 'N fixed above the table (lines A, B)' or 'fixed: none'. TABLE-LAST: a fix the "
              "reviewer found is traced to the table row it changed, and this gate compares that row against %s. Examples: "
              "'PRE-SEND REVIEW: independent reviewer returned 3 findings; 2 fixed; 1 disputed because <reason>; fixed rows 2, 4' "
              "(report with a table); 'PRE-SEND REVIEW: independent reviewer returned 3 findings; 2 fixed in text; 1 disputed "
              "because <reason>' (report with no table); '...; 3 disputed because <reason>; fixed: none' (no fixes)."
-             % _os.path.basename(dp + ".reviewed"))
+             % _os.path.basename(_rvp))
+        return
+    if above_m:
+        # OI-0548: prose-only fixes in a reply that carries a table. The changed lines are named and checked against the kept copy.
+        if rows_m or none_m or text_m:
+            fail("REVIEW-FIX-APPLIED", "the PRE-SEND REVIEW line says 'fixed above the table' and also names 'fixed rows', 'fixed in text' or "
+                 "'fixed: none'; use one wording per finding set, or name the changed rows and the changed lines together as 'fixed rows N' "
+                 "for the table and a separate PRE-SEND REVIEW round for the prose.")
+            return
+        if not parts["fixed"]:
+            fail("REVIEW-FIX-APPLIED", "the PRE-SEND REVIEW line says 'fixed above the table' but counts 0 findings fixed.")
+            return
+        _tt = _outside_fences(text)
+        _h = NEXT_STEPS_HEADER.search(_tt)
+        if not _h:
+            fail("REVIEW-FIX-APPLIED", "the PRE-SEND REVIEW line says 'fixed above the table' but this draft carries no next-steps table. "
+                 "Write 'N fixed in text'.")
+            return
+        if not above_m.group(1):
+            fail("REVIEW-FIX-APPLIED", "the PRE-SEND REVIEW line says 'fixed above the table' but names no changed lines. Write "
+                 "'N fixed above the table (lines A, B)' naming the line numbers of this draft that changed.")
+            return
+        try:
+            _revl = {re.sub(r"\s+", " ", x).strip() for x in open(_rvp, encoding="utf-8", errors="replace").read().split("\n")}
+        except OSError:
+            _revl = set()
+        _dl = text.split("\n")
+        _tbl_line = _tt.count("\n", 0, _h.start()) + 1
+        _bad = []
+        for _n in sorted({int(x) for x in re.findall(r"\d+", above_m.group(1))}):
+            if _n < 1 or _n > len(_dl):
+                _bad.append("line %d does not exist" % _n)
+                continue
+            _ln = re.sub(r"\s+", " ", _dl[_n - 1]).strip()
+            if _n >= _tbl_line:
+                _bad.append("line %d is not above the table (which starts on line %d)" % (_n, _tbl_line))
+            elif not _ln or _PSR_LINE.match(_dl[_n - 1]):
+                _bad.append("line %d is blank or the PRE-SEND REVIEW line" % _n)
+            elif _ln in _revl:
+                _bad.append("line %d is identical to a line of %s" % (_n, _os.path.basename(_rvp)))
+        # Review finding 12: each counted fix needs its own named changed line; one changed line cannot carry '3 fixed'.
+        _named = sorted({int(x) for x in re.findall(r"\d+", above_m.group(1))})
+        if not _bad and len(_named) < parts["fixed"]:
+            _bad.append("it counts %d fixed but names %d line(s)" % (parts["fixed"], len(_named)))
+        if _bad:
+            fail("REVIEW-FIX-APPLIED", "the PRE-SEND REVIEW line names lines changed above the table, but " + "; ".join(_bad) +
+                 ". A counted fix must show as a changed line between %s and this draft." % _os.path.basename(_rvp))
         return
     if none_m and (rows_m or parts["fixed"]):
         fail("REVIEW-FIX-APPLIED",
@@ -3753,21 +4026,22 @@ def check_review_fix_applied(text):
             return
         if _next_steps_rows(text) is not None:
             fail("REVIEW-FIX-APPLIED", "the PRE-SEND REVIEW line says 'fixed in text' but this draft carries a next-steps "
-                 "table. Name the changed rows ('fixed rows N, M').")
+                 "table. Name the changed rows ('fixed rows N, M'), or for a fix in the prose above the table write 'N fixed above "
+                 "the table (lines A, B)'.")
             return
         try:
-            _rev = open(dp + ".reviewed", encoding="utf-8", errors="replace").read()
+            _rev = open(_rvp, encoding="utf-8", errors="replace").read()
         except OSError:
             _rev = ""
         _norm = lambda s: re.sub(r"\n{3,}", "\n\n", s).strip()
         if _norm(text.replace(m.group(0), "", 1)) == _norm(_rev):
             fail("REVIEW-FIX-APPLIED", "the PRE-SEND REVIEW line says 'fixed in text' but this draft, without that line, is "
-                 "identical to %s." % _os.path.basename(dp + ".reviewed"))
+                 "identical to %s." % _os.path.basename(_rvp))
         return
     if rows_m:
         named = sorted({int(x) for x in re.findall(r"\d+", rows_m.group(1))})
         try:
-            before = _next_steps_rows(open(dp + ".reviewed", encoding="utf-8", errors="replace").read()) or {}
+            before = _next_steps_rows(open(_rvp, encoding="utf-8", errors="replace").read()) or {}
         except OSError:
             before = {}
         after = _next_steps_rows(text)
@@ -3787,7 +4061,7 @@ def check_review_fix_applied(text):
                          ("row %s is not in this draft's table" % ", ".join(map(str, missing))) if missing else "",
                          ("row %s is identical to the reviewed copy" % ", ".join(map(str, same))) if same else "")
                          if x),
-                     _os.path.basename(dp + ".reviewed")))
+                     _os.path.basename(_rvp)))
 
 
 THOROUGH_LINE = re.compile(r"^\s*\*{0,2}THOROUGH\*{0,2}\s*:", re.I | re.M)
@@ -4112,7 +4386,7 @@ def check_gloss(text):
 def check_own_column(text):
     """Fail a Rob-owned next-steps row that names no real blocker."""
     bad = []
-    for m in TABLE_ROW.finditer(text):
+    for m in _ns_row_matches(text):
         cells = [c.strip() for c in m.group(2).split("|")]
         while cells and cells[-1] == "":
             cells.pop()
@@ -4191,7 +4465,7 @@ def check_call_on_rob(text):
     """Fail any Rob-owned row that assigns a call, a booking or a scheduling errand,
     and any row of either owner whose owner cell is qualified by a call."""
     bad = []
-    for m in TABLE_ROW.finditer(text):
+    for m in _ns_row_matches(text):
         cells = [c.strip() for c in m.group(2).split("|")]
         while cells and cells[-1] == "":
             cells.pop()
@@ -4232,7 +4506,7 @@ EXERCISE_EXEMPT = re.compile(r"\b(air.?condition\w*|conditional|conditioned on)\
 def check_exercise_on_rob(text):
     """Fail any Rob-owned row that assigns an exercise, training or conditioning session."""
     bad = []
-    for m in TABLE_ROW.finditer(text):
+    for m in _ns_row_matches(text):
         cells = [c.strip() for c in m.group(2).split("|")]
         while cells and cells[-1] == "":
             cells.pop()
@@ -4267,7 +4541,7 @@ ARTIFACT_ITEM = re.compile(
 def check_artifact_item_on_rob(text):
     """Fail any Rob-owned row naming gear or a delivery that belongs on the packing artifact."""
     bad = []
-    for m in TABLE_ROW.finditer(text):
+    for m in _ns_row_matches(text):
         cells = [c.strip() for c in m.group(2).split("|")]
         while cells and cells[-1] == "":
             cells.pop()
@@ -4564,7 +4838,7 @@ PHYSICAL_ROW = re.compile(
 def check_review_link(text):
     """REVIEW-LINK: a table row naming an openable artifact must carry its URL."""
     bad = []
-    for m in TABLE_ROW.finditer(text):
+    for m in _ns_row_matches(text):
         row = m.group(0)
         if HAS_LINK.search(row) or PHYSICAL_ROW.search(row):
             continue
@@ -4654,7 +4928,7 @@ def _visible_row_text(row):
 def check_link_resolves(text):
     """LINK-RESOLVES: a computer:// target must exist and match the label naming it."""
     missing, mismatched = [], []
-    for m in TABLE_ROW.finditer(text):
+    for m in _ns_row_matches(text):
         row = m.group(0)
         vis = _visible_row_text(row)
         for lm in COMPUTER_LINK.finditer(row):
@@ -4767,7 +5041,7 @@ def check_link_escapes(text):
 def check_link_reuse(text):
     """LINK-REUSE: one URL doing duty for three or more different rows."""
     seen = {}
-    for m in TABLE_ROW.finditer(text):
+    for m in _ns_row_matches(text):
         row = m.group(0)
         for u in re.findall(r"https?://[^\s)\]]+", row):
             seen.setdefault(u, []).append(m.group(1))
@@ -5582,6 +5856,51 @@ def _selftest():
          "PRE-SEND REVIEW: independent reviewer returned 3 findings - 2 fixed, 1 disputed because the count was measured.\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A DECISION - NO-ARTIFACT | Open | Rob | Approve it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "PRE-SEND-REVIEW", False),
         ("PRE-SEND-REVIEW fires on a PLACEHOLDER line, which is the shape an unrun review takes",
          "PRE-SEND REVIEW: filled in after the reviewer runs on this draft.\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A DECISION - NO-ARTIFACT | Open | Rob | Approve it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "PRE-SEND-REVIEW", True),
+        # OI-0685 (core serial 61): a reply may not exempt itself from ONE REVIEW, THEN SEND (F-1203, 2026-11-23).
+        ("SELF-EXEMPT fires on the 2026-11-23 sentence 'I skipped the reviewer round and precheck' above a table",
+         "I skipped the reviewer round and precheck because the change is small.\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A THING - NO-ARTIFACT | Open | Claude | Do it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "SELF-EXEMPT", True),
+        ("SELF-EXEMPT fires on 'I did not run precheck' with no failed call behind it",
+         "I did not run precheck on this one.\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A THING - NO-ARTIFACT | Open | Claude | Do it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "SELF-EXEMPT", True),
+        ("SELF-EXEMPT fires on a table reply sent without the reviewer",
+         "I am sending this without the independent reviewer.\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A THING - NO-ARTIFACT | Open | Claude | Do it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "SELF-EXEMPT", True),
+        ("SELF-EXEMPT stays silent on a normal PRE-SEND REVIEW line",
+         "PRE-SEND REVIEW: independent reviewer returned 0 findings.\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A THING - NO-ARTIFACT | Open | Claude | Do it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "SELF-EXEMPT", False),
+        ("SELF-EXEMPT stays silent when the sentence is quoted as the defect",
+         "Row 1 quotes the 2026-11-23 line 'I skipped the reviewer round and precheck' as the defect.\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A THING - NO-ARTIFACT | Open | Claude | Do it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "SELF-EXEMPT", False),
+        ("SELF-EXEMPT stays silent inside a code fence",
+         "```\nI skipped the reviewer round and precheck\n```\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A THING - NO-ARTIFACT | Open | Claude | Do it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "SELF-EXEMPT", False),
+        ("SELF-EXEMPT stays silent on a blocker report that cites the failed call",
+         "I did not run the reviewer: the Agent call returned \"Permission denied by the auto mode classifier\" (evidence.log L12).\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A THING - NO-ARTIFACT | Open | Claude | Do it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "SELF-EXEMPT", False),
+        ("SELF-EXEMPT stays silent on PR review prose (review 5)",
+         "I did not change the PR review comments; the diff is unchanged.\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A THING - NO-ARTIFACT | Open | Claude | Do it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "SELF-EXEMPT", False),
+        ("SELF-EXEMPT stays silent on code review tool prose (review 5)",
+         "We did not use the code review tool's old prompt in this repo.\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A THING - NO-ARTIFACT | Open | Claude | Do it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "SELF-EXEMPT", False),
+        ("SELF-EXEMPT stays silent on 'the review date' prose (review 5)",
+         "I forgot to mention the review date in my last message.\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A THING - NO-ARTIFACT | Open | Claude | Do it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "SELF-EXEMPT", False),
+        ("SELF-EXEMPT still fires when an unrelated evidence.log line is cited (review 5)",
+         "I skipped the reviewer, see evidence.log L1 for unrelated stuff.\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A THING - NO-ARTIFACT | Open | Claude | Do it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "SELF-EXEMPT", True),
+        ("SELF-EXEMPT still fires when the quoted error is in a different sentence (review 5)",
+         "I skipped the reviewer. Separately the build printed \"error: x\".\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A THING - NO-ARTIFACT | Open | Claude | Do it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "SELF-EXEMPT", True),
+        ("SELF-EXEMPT stays silent on a blocker report with a failure word and the cited line (review 5)",
+         "The Agent call was refused (evidence.log L12), so I did not run the reviewer.\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A THING - NO-ARTIFACT | Open | Claude | Do it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "SELF-EXEMPT", False),
+        ("SELF-EXEMPT fires on 'returned' with an unrelated cited line (round 2 N9)",
+         "I skipped the reviewer, see evidence.log L1 which returned the old file.\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A THING - NO-ARTIFACT | Open | Claude | Do it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "SELF-EXEMPT", True),
+        ("SELF-EXEMPT fires on a negated quoted error (round 2 N9)",
+         "I skipped the reviewer because \"no error was found\" by my own read.\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A THING - NO-ARTIFACT | Open | Claude | Do it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "SELF-EXEMPT", True),
+        ("SELF-EXEMPT fires on 'since' after the review (round 2 N9)",
+         "I skipped the independent review since it is small.\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A THING - NO-ARTIFACT | Open | Claude | Do it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "SELF-EXEMPT", True),
+        ("SELF-EXEMPT fires on haven't run (round 2 N9)",
+         "I haven't run precheck.\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A THING - NO-ARTIFACT | Open | Claude | Do it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "SELF-EXEMPT", True),
+        ("SELF-EXEMPT fires on 'chose not to run' (round 2 N9)",
+         "I chose not to run precheck.\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A THING - NO-ARTIFACT | Open | Claude | Do it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "SELF-EXEMPT", True),
+        ("SELF-EXEMPT fires on the passive 'were skipped by me' (round 2 N9)",
+         "The reviewer and precheck were skipped by me.\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A THING - NO-ARTIFACT | Open | Claude | Do it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "SELF-EXEMPT", True),
+        ("SELF-EXEMPT stays silent on a skip explained by a real quoted error (round 2 N9)",
+         "I skipped the reviewer: the call said \"Permission denied\".\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A THING - NO-ARTIFACT | Open | Claude | Do it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "SELF-EXEMPT", False),
+        ("SELF-EXEMPT stays silent on haven't run the tests (round 2 N9)",
+         "I haven't run the tests.\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | A THING - NO-ARTIFACT | Open | Claude | Do it. Test: plancheck exits 0. Fails if: it exits 1. | Pro: a. Con: b. |\n", "SELF-EXEMPT", False),
+        ("SELF-EXEMPT stays silent on a table-less short reply that mentions skipping",
+         "I skipped the reviewer.\n", "SELF-EXEMPT", False),
         # P6-14, 2026-09-21: every full reply needs the independent reviewer.
         ("PRE-SEND-REVIEW fires on a full reply with no review line",
          "THOROUGH: sourcing - x.\n\nBody.\n", "PRE-SEND-REVIEW", True),
@@ -5901,6 +6220,31 @@ def _selftest():
         ("an open row declaring NO-ARTIFACT out loud is silent",
          "NEXT STEPS\n\n| # | Item | Status | Owner | Claude's Recommendation | Pros / Cons |\n|---|---|---|---|---|---|\n| 1 | THE PHONE CALL | Open - NO-ARTIFACT | Rob | call them | + a. - b |\n",
          "OPEN-ROW-LINK", False),
+        # OI-0531 / OI-0549: a findings table above the next-steps table is not next-steps rows. The first
+        # control FAILS on serial 60 (the two findings rows, which carry no url, were read as next-steps rows).
+        ("OI-0531: OPEN-ROW-LINK ignores rows of a findings table above the next-steps table",
+         "Findings.\n\n| # | Finding | Evidence | Why |\n|---|---|---|---|\n| 1 | finding one | x | because |\n| 2 | finding two | x | because |\n\n| # | Issue / Risk | Action | Owner | Recommendation | Pros | Cons |\n|---|---|---|---|---|---|---|\n| 1 | [THE THING](https://x.test/a) | do it | Claude | r | p | Con:x |\n",
+         "OPEN-ROW-LINK", False),
+        ("OI-0531: OPEN-ROW-LINK still fires on a next-steps row with no url when a findings table sits above",
+         "Findings.\n\n| # | Finding | Evidence | Why |\n|---|---|---|---|\n| 1 | finding one | x | because |\n| 2 | finding two | x | because |\n\n| # | Issue / Risk | Action | Owner | Recommendation | Pros | Cons |\n|---|---|---|---|---|---|---|\n| 1 | THE THING | do it | Claude | r | p | Con:x |\n",
+         "OPEN-ROW-LINK", True),
+        ("OI-0549: OPEN-ROW-LINK ignores a findings table above the three-column '| # | Item | Owner |' next-steps shape",
+         "Findings.\n\n| # | Finding | Evidence | Why |\n|---|---|---|---|\n| 1 | finding one | x | because |\n| 2 | finding two | x | because |\n\n| # | Item | Owner |\n|---|---|---|\n| 1 | [THE THING](https://x.test/a) | Claude |\n",
+         "OPEN-ROW-LINK", False),
+        # Review finding 7: scoping is by the next-steps shape, not by the word Owner in any header.
+        ("review 7: an empty decoy '| # | Note | Owner |' header does not take a real table without an Owner column out of scope",
+         "Summary.\n\n| # | Note | Owner |\n|---|---|---|\n\n| # | Issue / Risk | Action | Recommendation | Pros | Cons |\n|---|---|---|---|---|---|\n| 1 | THE THING | do it | r | p | Con:x |\n",
+         "OPEN-ROW-LINK", True),
+        ("review 7: a findings table that has an Owner column is not read as next-steps rows",
+         "Findings.\n\n| # | Finding | Owner | Why |\n|---|---|---|---|\n| 1 | finding one | Claude | because |\n| 2 | finding two | Claude | because |\n\n| # | Issue / Risk | Action | Owner | Recommendation | Pros | Cons |\n|---|---|---|---|---|---|---|\n| 1 | [THE THING](https://x.test/a) | do it | Claude | r | p | Con:x |\n",
+         "OPEN-ROW-LINK", False),
+        ("round 2 N13: an empty '| # | Item | Owner |' decoy ahead of a real '| # | Task | Action | Owner |' table does not hide its rows",
+         "Summary.\n\n| # | Item | Owner |\n|---|---|---|\n\n| # | Task | Action | Owner | Recommendation | Pros | Cons |\n|---|---|---|---|---|---|---|\n| 1 | THE THING | do it | Claude | r | p | Con:x |\n", "OPEN-ROW-LINK", True),
+        ("round 2 N13: a decoy '| # | Item | Owner |' WITH a row ahead of a real '| # | Task | Action | Owner |' table does not hide its rows",
+         "Summary.\n\n| # | Item | Owner |\n|---|---|---|\n| 1 | decoy | Claude |\n\n| # | Task | Action | Owner | Recommendation | Pros | Cons |\n|---|---|---|---|---|---|---|\n| 1 | THE THING | do it | Claude | r | p | Con:x |\n", "OPEN-ROW-LINK", True),
+        ("OI-0549: OPEN-ROW-LINK still fires on a three-column next-steps row with no url when a findings table sits above",
+         "Findings.\n\n| # | Finding | Evidence | Why |\n|---|---|---|---|\n| 1 | finding one | x | because |\n| 2 | finding two | x | because |\n\n| # | Item | Owner |\n|---|---|---|\n| 1 | THE THING | Claude |\n",
+         "OPEN-ROW-LINK", True),
         # *** REVERSED 2026-09-02 WHEN P8-18 WIDENED THIS CHECK, AND NOT DELETED. *** This
         # case asserted that a Completed row needs no url. It now fires, and that is the
         # intended consequence: a completed item either produced something Rob can open, in
@@ -6499,6 +6843,21 @@ def _selftest():
         _prop("0.3.37 CONTROL a call and its result in the sentence passes DONE-NO-CALL", "DONE-NO-CALL" not in run("I ran `grep -c x f.md`, which returned 3, and fixed the line.\n", [check_done_claim]))
         _prop("0.3.37 CONTROL a negation passes DONE-NO-CALL", "DONE-NO-CALL" not in run("I did not fix it and I fixed no root cause.\n", [check_done_claim]))
         _prop("0.3.37 CONTROL an objective status line passes DONE-NO-CALL", "DONE-NO-CALL" not in run("PROJECT OBJECTIVE 2 - Workstream 1 [DONE 2026-10-01]\n", [check_done_claim]))
+        _dc_head = ("OBJECTIVE 2 - One run moves the closed posts [DONE 2026-11-24 10:00 AM PST, the run finished]\n"
+                    "DONE CONDITION 2: one run moves every closed post; preflight and replygate pass; the watchdog reads its reports; OI-0708 closes\n")
+        _dc_two = ("CHECKED: 09:40 `run morning.py` -> one run moved every closed post\n"
+                   "CHECKED: 09:45 `preflight.py` and `replygate.py` -> preflight and replygate pass\n")
+        _dc_all = _dc_two + ("CHECKED: 09:50 watchdog log read -> the watchdog reads its reports\n"
+                             "CHECKED: 09:55 register read -> OI-0708 closes, status DONE\n")
+        _prop("OI-0768 MUTATION an OBJECTIVE marked DONE with two unmeasured done clauses FAILS DONE-CONDITION", "DONE-CONDITION" in run(_dc_head + _dc_two, [check_done_condition]))
+        _prop("OI-0768 CONTROL every done clause measured passes DONE-CONDITION", "DONE-CONDITION" not in run(_dc_head + _dc_all, [check_done_condition]))
+        _prop("OI-0768 CONTROL the same unmeasured clauses under an IN PROGRESS objective pass DONE-CONDITION", "DONE-CONDITION" not in run((_dc_head + _dc_two).replace("[DONE 2026-11-24 10:00 AM PST, the run finished]", "[IN PROGRESS]"), [check_done_condition]))
+        _prop("OI-0768 CONTROL a DONE objective with no DONE CONDITION line is not judged (the reply cannot show Rob's condition)", "DONE-CONDITION" not in run("OBJECTIVE 2 - One run moves the closed posts [DONE 2026-11-24 10:00 AM PST, the run finished]\n", [check_done_condition]))
+        _prop("OI-0533 CONTROL a colonless CHECKED line with a clock time counts as a CHECKED line", bool(CHECKED_RE.match("CHECKED 18:22 PST `npm run gates` -> exit 0")))
+        _prop("OI-0533 CONTROL a colonless CHECKED line with an ISO date counts, bulleted and bold too", bool(CHECKED_RE.match("- **CHECKED 2026-11-20 `ls x` -> ok")))
+        _prop("OI-0533 CONTROL the colon, dash and en dash forms still count", all(CHECKED_RE.match(x) for x in ("CHECKED: a", "CHECKED - 18:22 x", "CHECKED \u2013 a", "CHECKED\u2014a")))
+        _prop("OI-0533 MUTATION prose 'CHECKED the ledger 89 rows' is still NOT a CHECKED line", not CHECKED_RE.match("CHECKED the ledger 89 rows"))
+        _prop("OI-0533 CONTROL 16 colonless evidence lines are counted as 16", sum(1 for ln in ("CHECKED 18:%02d PST `c%d` -> exit 0" % (i, i) for i in range(16)) if CHECKED_RE.match(ln)) == 16)
         _prop("0.3.37 CONTROL a CHECKED line sharing two words clears the claim", "DONE-NO-CALL" not in run("The backup file is saved.\nCHECKED: re-read backup file at 8:00 PM PST -> saved text present.\n", [check_done_claim]))
         os.environ.pop("REPLYCHECK_DONE_ENFORCE", None)
         run("I fixed it.\n", [check_done_claim])
@@ -6597,6 +6956,28 @@ def _selftest():
           _fixt("PRE-SEND REVIEW: independent reviewer returned 2 findings; 2 disputed because measured; fixed in text"))
     _prop("OI-0256 'fixed in text' with no <draft>.reviewed copy FAILS",
           _fixt("PRE-SEND REVIEW: independent reviewer returned 2 findings; 2 fixed in text", reviewed=False))
+    # OI-0548: a table-bearing reply whose review findings are all prose-level. The draft changed line 2 above the table and no row.
+    def _fixa(psr, changed=True, both=False):
+        name = "a%d.md" % len(list(_fd.iterdir()))
+        (_fd / name).write_text("Summary line one" + (", corrected" if both else "") + ".\nSummary line two" + (", corrected." if changed else ".") + "\n" + psr + "\n\n" + _fh + _frow1 + _frow2_old, encoding="utf-8")
+        (_fd / (name + ".reviewed")).write_text("Summary line one.\nSummary line two.\n\n" + _fh + _frow1 + _frow2_old, encoding="utf-8")
+        _os_st.environ["REPLYCHECK_DRAFT"] = str(_fd / name)
+        try:
+            return "REVIEW-FIX-APPLIED" in run((_fd / name).read_text(encoding="utf-8"), [check_review_fix_applied])
+        finally:
+            _os_st.environ.pop("REPLYCHECK_DRAFT", None)
+    _PA = "PRE-SEND REVIEW: independent reviewer returned 2 findings; 1 fixed above the table (line 2); 1 disputed because measured"
+    _prop("OI-0548 CONTROL a prose-only fix in a table-bearing reply, 'fixed above the table (line 2)', passes", not _fixa(_PA))
+    _prop("OI-0548 'fixed above the table' naming a line that did not change FAILS", _fixa(_PA.replace("line 2", "line 1")))
+    _prop("OI-0548 'fixed above the table' with no line named FAILS", _fixa(_PA.replace(" (line 2)", "")))
+    _prop("OI-0548 'fixed above the table' naming a line inside the table FAILS", _fixa(_PA.replace("line 2", "line 9")))
+    _prop("OI-0548 'fixed above the table' counting 0 fixed FAILS", _fixa(_PA.replace("1 fixed above", "fixed above").replace("1 disputed", "2 disputed")))
+    _prop("OI-0548 'fixed above the table' on a draft with no change at all FAILS", _fixa(_PA, changed=False))
+    # review 12: the named lines must be at least as many as the counted fixes
+    _prop("OI-0548 (review 12) '2 fixed above the table (line 2)' naming one line for two fixes FAILS",
+          _fixa(_PA.replace("returned 2 findings; 1 fixed", "returned 3 findings; 2 fixed")))
+    _prop("OI-0548 (review 12) CONTROL '2 fixed above the table (lines 1, 2)' where both lines changed passes",
+          not _fixa("PRE-SEND REVIEW: independent reviewer returned 3 findings; 2 fixed above the table (lines 1, 2); 1 disputed because measured", both=True))
     # F-747 (2026-10-21): the tableless 'fixed rows N' failure must show the accepted form, since three capture runs and
     # nine sweep runs hit it with no example to copy (retrieval failure, not coverage).
     _fixt_name = "f747.md"
@@ -6963,7 +7344,7 @@ def _pv_actions(text):
     out = {}
     if not hdr or "action" not in hdr:
         return out
-    for m in TABLE_ROW.finditer(text):
+    for m in _ns_row_matches(text):
         cells = [c.strip() for c in m.group(2).split("|")]
         if len(cells) > hdr["action"]:
             out[int(m.group(1))] = cells[hdr["action"]]
@@ -7092,7 +7473,7 @@ check_standing_quote check_close_gates check_sent_checked check_site_fault
 check_approval_untested check_handoff_untested check_decline_unquoted check_scope_vs_claim
 check_count_then_universe check_probe check_table_shape check_labels
 check_block_render check_counts check_rank_inversion check_rank_contradiction
-check_rank_struct check_split_by_owner check_unblocked_stop check_presend_review
+check_rank_struct check_split_by_owner check_unblocked_stop check_presend_review check_self_exempt
 check_table_after_review check_review_fix_applied check_con_format check_cell_width
 check_id_name check_objective_sections check_table_selfcheck check_table_rootcause
 check_table_prevents check_denominator check_cited_instruction check_acronyms check_gloss
@@ -7101,11 +7482,14 @@ check_artifact_item_on_rob check_ownership check_position check_review_link
 check_commit_then_stop check_link_reuse check_link_resolves check_link_escapes
 """.split())
 
+# OI-0566: check_done_claim is NOT here. It must see the call named in backticks in a completion sentence
+# (it masks the spans to `CODE` itself and asks whether a call is named), and this blanking deleted that
+# evidence, so "`python3 x.py` at 19:08 returned rc=0" was refused as naming no call.
 # PROSE_CHECKS read prose for banned or deferring WORDING, so inline `code` spans are blanked
 # for them too. Every other masked check sees fences blanked only.
 PROSE_CHECKS = frozenset("""
 check_agreement check_deferred_work check_absence_claim check_not_run_claim
-check_rating_closable check_filler check_tool_deadend check_ends_on_intent check_done_claim
+check_rating_closable check_filler check_tool_deadend check_ends_on_intent
 check_selfcheck_never_no check_voice check_opener
 check_nothing_left check_prose_decision check_prose_count check_owner_pronoun
 check_skill_claim check_offload check_prediction
@@ -7231,12 +7615,15 @@ def main():
     check_split_by_owner(text)
     check_unblocked_stop(text)
     check_presend_review(text)
+    check_self_exempt(text)           # SELF-EXEMPT, OI-0685 (core serial 61)
     check_table_after_review(text)    # TABLE-LAST, Rob 2026-10-14 09:41 PDT (0.2.4)
     check_review_fix_applied(text)    # TABLE-LAST, Rob 2026-10-14 09:41 PDT (0.2.4)
     check_con_format(text)            # R287, Rob 2026-10-15 10:04 PDT (0.2.7)
     check_cell_width(text)            # Rob 2026-10-22 18:38 PDT: raw URL / long run in a cell
     check_id_name(text)               # R287, Rob 2026-10-15 10:04 PDT (0.2.7)
     check_objective_sections(text)    # R291, Rob 2026-10-15 11:12 PDT (0.2.9)
+    check_universal_done_count(text)  # UNIVERSAL-DONE-NO-COUNT, OI-0719
+    check_done_condition(text)        # DONE-CONDITION, OI-0768
     check_table_selfcheck(text)       # SELFCHECK, Rob 2026-10-17 07:50 PDT (0.2.15)
     check_selfcheck_never_no(text)    # SELFCHECK, Rob 2026-10-30 12:10 PDT (0.3.32)
     try:                              # RECO-RUN, MEASURED-LABEL, CONF-TESTED, Rob 2026-10-29 14:09 PDT (0.3.26)

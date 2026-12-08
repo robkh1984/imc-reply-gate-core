@@ -92,19 +92,24 @@ def find_evidence(session=None):
     return p if p and os.path.isfile(p) else None
 
 
+def _ledgerreview():
+    import importlib.util as _iu
+    _sp = _iu.spec_from_file_location("imc_ledgerreview", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "checker", "ledgerreview.py"))
+    lr = _iu.module_from_spec(_sp); _sp.loader.exec_module(lr)
+    return lr
+
+
 def panel(path, session=None):
     """0.4.16 (Rob 2026-11-26, O1 "Evidence ledger and reviewer"): ONE ledger reviewer replaces the 4-model panel and its
     REVIEW_PROMPT. Measured 2026-11-26: the panel prompt asks for every defect and never came back clean (146 reviews in
     7 days, median 9 findings); the ledger reviewer caught 10 of 10 planted errors with 0 unfair flags on both the Mac and
     the cloud (checker/fixtures_o1). It checks run claims against the session's evidence.log; no ledger, no review."""
-    import importlib.util as _iu
     t0 = time.time()
     ev = find_evidence(session)
     if not ev:
         o = {"result": "", "error": "no evidence.log for this session (the PostToolUse ledger hook has not written one)", "cost": 0.0, "secs": 0.0}
         return {"status": "failed", "findings": "", "cost": 0.0, "secs": 0.0, "outs": [("ledger", o)]}
-    _sp = _iu.spec_from_file_location("imc_ledgerreview", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "checker", "ledgerreview.py"))
-    lr = _iu.module_from_spec(_sp); _sp.loader.exec_module(lr)
+    lr = _ledgerreview()
     r = lr.review(path, ev, model="sonnet", turns=30, timeout=max(30, HOOK_BUDGET_S - 10))
     o = {"result": r.get("result", ""), "error": r.get("why") if r.get("failed") else None, "cost": r.get("cost", 0.0) or 0.0, "secs": r.get("secs", 0.0)}
     if r.get("failed"):
@@ -143,7 +148,8 @@ def cmd_review(path):
     # 0.3.72: the reviewers run in their own folder, so a relative path is unreadable to them and they returned "COUNT: 0"
     # on a draft with three seeded errors (measured 2026-11-19 12:59 PM PST, exit 0). Always hand them the absolute path.
     path = os.path.abspath(path)
-    text = open(path, encoding="utf-8").read()
+    data = open(path, "rb").read()   # the bytes the reviewer reads; the record below is bound to exactly these
+    text = data.decode("utf-8")
     tz = tzcheck(text)
     ok, why = api_reachable()
     if not ok and os.environ.get("IMC_PANEL_SKIP_PROBE") != "1":
@@ -154,6 +160,36 @@ def cmd_review(path):
         print("PANEL FAILED: no reviewer returned a result"); return 2
     n = count_of(r["findings"]) + len(tz)
     print("PANEL %d of %d reviewers ok, %.0f s, $%.2f" % (r["reviewers_ok"], len(PANEL), r["secs"], r["cost"]))
+    # OI-0627 / OI-0640 / OI-0550 / OI-0655 (core serial 61): this process ran the reviewer, so this process writes the record
+    # the gate reads: <draft>.review (DRAFT, DRAFT-SHA256 and the reviewer's own output) and the kept <draft>.reviewed copy.
+    # The session under review writes neither file and never types the hash.
+    # The panel writes a record only for a CLEAN review (FINDINGS: 0 with the record's shape, no TZCHECK defect). Its findings are
+    # warnings (0.3.30: a hostile panel returns findings on every draft), never a binding record; a findings record comes only
+    # from an Agent review recorded with ledgerreview.py --record.
+    lr = _ledgerreview()
+    if not path.endswith(".md"):
+        print("RECORD NOT WRITTEN: %s is not a .md draft; the record and the kept copy are written only next to a .md file" % os.path.basename(path))
+        for b in tz: print("TZCHECK: " + b)
+        print(r["findings"])
+        return 1 if n else 0
+    clean = (not tz and lr.record_shape_ok(r["findings"]) and lr.findings_count(r["findings"]) == 0)
+    st = lr.standing_record(path, data)
+    if st is not None and not (st["findings"] and not st["now"]):
+        # review finding 2: a record that already binds to this draft (or, with 0 findings, to its kept .reviewed copy) stands.
+        # A later panel run prints its findings but never overwrites it: a hostile panel cannot turn a clean record into a
+        # blocking one, and 'fixed rows N' keeps the kept copy it is checked against.
+        print("RECORD KEPT %s.review: it already binds to this draft; this run's findings are printed, not recorded" % path)
+    elif st is not None and not clean:
+        print("RECORD KEPT %s.review: it lists %s finding(s) for the earlier draft and this run did not return a clean review of the "
+              "current bytes; brief an Agent reviewer and record its answer with ledgerreview.py --record" % (path, st["findings"]))
+    elif clean:
+        # round 2 N6: a findings record that binds only to the kept .reviewed copy means the draft was fixed after the review;
+        # a clean review of the current bytes replaces it, and the old kept copy moves to .reviewed.1 so 'fixed rows N' is
+        # still checked against the bytes the findings were found in.
+        sha = lr.write_record(path, r["findings"].strip(), data, keep_prev=st is not None)
+        print("RECORD WRITTEN %s.review (findings=0, sha256 %s); the reviewed bytes are kept as %s.reviewed" % (path, sha[:16], path))
+    else:
+        print("RECORD NOT WRITTEN: the panel's findings are warnings only; a record needs a clean review (FINDINGS: 0, RECOMMENDATION-CHECK: and VERIFIED: lines) or ledgerreview.py --record")
     for b in tz: print("TZCHECK: " + b)
     print(r["findings"])
     return 1 if n else 0

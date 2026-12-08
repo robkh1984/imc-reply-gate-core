@@ -222,8 +222,50 @@ def consume_stamp(session, now=None):
 # ... and run checker/precheck.py" and the reviewer's hand-back. A self-written stamp reads as self-approval, so the gate blocked
 # the very checks it exists to force. The reply-gate pipeline steps therefore pass without a stamp: running the plug-in's own
 # checkers on a draft, writing a draft or review record in a temp or scratchpad folder, and launching or returning from a reviewer.
-GATE_SCRIPT = re.compile(r"""^\s*(?:timeout\s+\d+\s+)?python3?\s+(?:-I\s+)?["']?(?:/root|/Users/[^/\s"']+|/home/[^/\s"']+)/\.claude/(?:plugins/synced/[^/\s"'.][^/\s"']*/imc-reply-gate[^/\s"']*|imc-reply-gate-core/v[0-9]+-[0-9a-f]{12})/(?:checker/(?:precheck|replycheck)\.py|hooks/reviewpanel\.py)["']?(?:\s+(?:review|tzcheck))?(?:\s+["']?[^\s"';&|<>]+["']?)?\s*$""")
-DRAFT_PATH = re.compile(r"^(?:/tmp/|.*/scratchpad/)[^\0]*\.md(?:\.review|\.reviewed)?$")
+# Finding 1 (review of core serial 61): every character class below is a whitelist. The old `[^\s"';&|<>]+` let `$(...)`, backticks,
+# `${IFS}`, `~` and a tab through to the shell, and `[^/\s"']+` did the same in the home-folder and plugin-folder segments, so a
+# command that looked like a gate script ran arbitrary code with no stamp. Spaces only separate words (never a tab or newline).
+_HOME = r"(?:/root|/Users/[A-Za-z0-9_.-]+|/home/[A-Za-z0-9_.-]+)"
+_CORE = r"(?:plugins/synced/[A-Za-z0-9_][A-Za-z0-9_.~@+-]*/imc-reply-gate[A-Za-z0-9_.~@+-]*|imc-reply-gate-core/v[0-9]+-[0-9a-f]{12})"
+_ARG = r"[A-Za-z0-9_.,:@%+=/-]+"
+_PRE = r"^ *(?:timeout +[0-9]+ +)?python3? +(?:-I +)?[\"']?" + _HOME + r"/\.claude/" + _CORE + "/"
+GATE_SCRIPT = re.compile(_PRE + r"""(?:checker/(?:precheck|replycheck)\.py|hooks/reviewpanel\.py)["']?(?: +(?P<sub>review|tzcheck))?(?: +["']?(?P<arg>""" + _ARG + r""")["']?)? *\Z""")
+# OI-0627 / OI-0655 (core serial 61): ledgerreview.py --print-prompt and --record are reply-gate pipeline steps too. --record is the
+# one script that writes <draft>.review from a reviewer's answer after binding it to the evidence ledger, and it refused for want of a
+# stamp that the same session cannot honestly write: the pipeline had no step that could produce the record it requires.
+LEDGERREVIEW_SCRIPT = re.compile(_PRE + r"""checker/ledgerreview\.py["']? +(?:--print-prompt(?: +["']?(?P<pp>""" + _ARG + r"""\.md)["']?)?|--record +["']?(?P<rec>""" + _ARG + r"""\.md)["']? +["']?(?P<ans>""" + _ARG + r""")["']?) *\Z""")
+# Review round 2, N7: .review and .reviewed are NOT draft paths. The record is written by the gate (reviewpanel.py review, or
+# ledgerreview.py --record), never typed by the session under review, so a Write or Edit to <draft>.md.review needs a stamp.
+DRAFT_PATH = re.compile(r"^(?:/tmp/|.*/scratchpad/)[^\0]*\.md$")
+
+
+def _draft_ok(path):
+    """A draft argument is an absolute path in the folders DRAFT_PATH allows, or a bare name ending in .md that, resolved against
+    the working folder, lands in those folders; never `..` or `~`. Review round 2, N8: any bare name used to pass, so
+    `reviewpanel.py review .env` wrote .env.review and a copy .env.reviewed next to a secrets file."""
+    if ".." in path or path.startswith("~"):
+        return False
+    if not path.startswith("/"):
+        if "/" in path or not path.endswith(".md"):
+            return False
+        path = os.path.join(os.getcwd(), path)
+    if path.startswith("/private/tmp/"):  # macOS: /tmp is a link to /private/tmp, and getcwd() returns the real path
+        path = path[len("/private"):]
+    return bool(DRAFT_PATH.match(path))
+
+
+def _pipeline_seg_ok(seg):
+    m = GATE_SCRIPT.match(seg)
+    if m:
+        a = m.group("arg")
+        return a is None or a in ("--contract", "--selftest") or _draft_ok(a)  # the two read-only flags the gate's own messages name
+    m = LEDGERREVIEW_SCRIPT.match(seg)
+    if m:
+        # --record writes <draft>.review and <draft>.reviewed: only where a session may Write a draft; the answer file is only read.
+        if m.group("rec"):
+            return _draft_ok(m.group("rec")) and ".." not in m.group("ans") and not m.group("ans").startswith("~")
+        return m.group("pp") is None or _draft_ok(m.group("pp"))
+    return False
 
 
 def is_gate_pipeline(tool, tinput):
@@ -231,7 +273,7 @@ def is_gate_pipeline(tool, tinput):
     if tool == "Bash":
         cmd = t.get("command") or ""
         segs = _segments(cmd)
-        return bool(segs) and not REDIRECT.search(cmd) and all(GATE_SCRIPT.match(x) for x in segs)
+        return bool(segs) and not REDIRECT.search(cmd) and all(_pipeline_seg_ok(x) for x in segs)
     if tool in ("Write", "Edit"):
         fp = t.get("file_path") or ""
         return bool(DRAFT_PATH.match(fp)) and ".." not in fp

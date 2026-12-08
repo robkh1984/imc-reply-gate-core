@@ -92,7 +92,48 @@ def presend_fails(draft, stricter=None):
     return out
 
 
+def contract():
+    """OI-0537: every check code the gate can raise, with the requirement in the check's own words and where it is raised,
+    read from the source with ast so the list cannot drift. One run shows the whole contract, not the first failing subset."""
+    import ast, glob
+    root = os.path.dirname(HERE)
+    rows, st = {}, ""
+    for path in sorted(glob.glob(os.path.join(HERE, "*.py")) + glob.glob(os.path.join(root, "hooks", "*.py"))):
+        src = open(path, encoding="utf-8", errors="replace").read()
+        if path.endswith("_selftest.py"):
+            st += src
+            continue
+        _i = re.search(r"^def _?selftest\b", src, re.M)
+        st += src[_i.start():] if _i else ""
+        try:
+            tree = ast.parse(open(path, encoding="utf-8").read())
+        except (OSError, SyntaxError):
+            continue
+        for n in ast.walk(tree):
+            code = msg = None
+            if isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", None)) in ("fail", "warn") \
+                    and len(n.args) > 1 and isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, str):
+                code, msg = n.args[0].value, n.args[1]
+            elif isinstance(n, ast.Tuple) and len(n.elts) == 2 and isinstance(n.elts[0], ast.Constant) \
+                    and isinstance(n.elts[0].value, str) and re.fullmatch(r"[A-Z][A-Z0-9-]{2,}", n.elts[0].value):
+                code, msg = n.elts[0].value, n.elts[1]
+            if not code:
+                continue
+            text = next((c.value for c in ast.walk(msg) if isinstance(c, ast.Constant) and isinstance(c.value, str)), "")
+            rows.setdefault(code, (os.path.relpath(path, root), n.lineno, " ".join(text.split())[:240]))
+    # OI-0538/OI-0562: a code named in no selftest text has no control at all; the count makes the ratio visible.
+    bare = sorted(c for c in rows if c not in st)
+    print("REPLY CONTRACT: %d check codes (regenerated from source by `precheck.py --contract`); %d named in a selftest, "
+          "%d NO-SELFTEST" % (len(rows), len(rows) - len(bare), len(bare)))
+    for code in sorted(rows):
+        f, ln, text = rows[code]
+        print("[ ] %s  (%s:%d)  %s%s" % (code, f, ln, text, "  NO-SELFTEST" if code in bare else ""))
+    return 0
+
+
 def main(argv):
+    if "--contract" in argv:
+        return contract()
     argv = [a for a in argv if a != "--no-project"]  # 0.2.11: the flag is read from sys.argv below
     if len(argv) != 2:
         sys.stderr.write("usage: python3 precheck.py <draft.md>\n")
@@ -124,6 +165,28 @@ def main(argv):
             _tf = False
         if not _tf:
             env["REPLYCHECK_EVERY_TABLE"] = "1"
+    # OI-0627 / OI-0640 / OI-0550 / OI-0655 (core serial 61): the panel now runs BEFORE replycheck, because a panel that ran
+    # reviewpanel.py review also writes <draft>.review and <draft>.reviewed itself (the session never types the record or its
+    # hash), and replycheck's review-record checks read that record. Run after replycheck, the record it had just written
+    # was not seen until the next precheck.
+    # 0.3.29 (Rob 2026-10-29 22:26 PDT, "why are the corrections after the next steps table"): the Stop-hook panel only
+    # runs after text is on screen, so its findings could only follow the table. Run the same panel on the draft here, before
+    # the stamp, so findings are fixed above the table. IMC_PRECHECK_PANEL=0 skips it; a failed panel warns and does not block.
+    _panel_ran = False
+    if os.environ.get("IMC_PRECHECK_PANEL", "1") != "0":
+        _rp = os.path.join(os.path.dirname(HERE), "hooks", "reviewpanel.py")
+        try:
+            _pp = subprocess.run([sys.executable, _rp, "review", draft], capture_output=True, text=True, timeout=170)
+            if _pp.returncode in (0, 1):
+                _panel_ran = True
+            if _pp.returncode == 1:
+                # 0.3.30: findings print for the author to fix or dispute above the table; they no longer block the stamp,
+                # because a hostile panel returns findings on every draft (measured, ctl-good.out).
+                print("WARN  [PANEL-FINDINGS] the reviewer panel found defects in the draft; fix each real one, dispute the rest on the PRE-SEND REVIEW line:\n" + _pp.stdout.strip()[:3000])
+            elif _pp.returncode != 0:
+                print("WARN  [PANEL-NOT-RUN] reviewpanel.py review returned rc=%d: %s" % (_pp.returncode, (_pp.stdout + _pp.stderr).strip()[:200]))
+        except Exception as _e:
+            print("WARN  [PANEL-NOT-RUN] reviewpanel.py review did not finish: %s" % str(_e)[:200])
     p = subprocess.run([sys.executable, CHECKER, draft], capture_output=True, text=True, env=env, cwd=HERE)
     sys.stderr.write(p.stderr)
     if p.returncode not in (0, 1) or "Traceback" in p.stderr:
@@ -225,24 +288,6 @@ def main(argv):
         fails.append(("UNTYPABLE", "the draft carries %s, which looks like a space but cannot be retyped "
                       "exactly into SendUserMessage, so the sent text would never match this stamp. Use "
                       "'&nbsp;' for a non-breaking space." % ", ".join(_bad)))
-    # 0.3.29 (Rob 2026-10-29 22:26 PDT, "why are the corrections after the next steps table"): the Stop-hook panel only
-    # runs after text is on screen, so its findings could only follow the table. Run the same panel on the draft here, before
-    # the stamp, so findings are fixed above the table. IMC_PRECHECK_PANEL=0 skips it; a failed panel warns and does not block.
-    _panel_ran = False
-    if os.environ.get("IMC_PRECHECK_PANEL", "1") != "0":
-        _rp = os.path.join(os.path.dirname(HERE), "hooks", "reviewpanel.py")
-        try:
-            _pp = subprocess.run([sys.executable, _rp, "review", draft], capture_output=True, text=True, timeout=170)
-            if _pp.returncode in (0, 1):
-                _panel_ran = True
-            if _pp.returncode == 1:
-                # 0.3.30: findings print for the author to fix or dispute above the table; they no longer block the stamp,
-                # because a hostile panel returns findings on every draft (measured, ctl-good.out).
-                print("WARN  [PANEL-FINDINGS] the reviewer panel found defects in the draft; fix each real one, dispute the rest on the PRE-SEND REVIEW line:\n" + _pp.stdout.strip()[:3000])
-            elif _pp.returncode != 0:
-                print("WARN  [PANEL-NOT-RUN] reviewpanel.py review returned rc=%d: %s" % (_pp.returncode, (_pp.stdout + _pp.stderr).strip()[:200]))
-        except Exception as _e:
-            print("WARN  [PANEL-NOT-RUN] reviewpanel.py review did not finish: %s" % str(_e)[:200])
     fails, _demoted = _sixcol.split_demoted(fails)  # O2: closing-block checks warn and log for 7 days
     for _c, _m in _demoted:
         print("WARN  [DEMOTED:%s] %s" % (_c, _m))
@@ -270,8 +315,8 @@ def main(argv):
             if (c, m) not in re.findall(r"^FAIL  \[([^\]]+)\] (.*)$", p.stdout, re.M):
                 print("FAIL  [%s] %s" % (c, m))
         codes = sorted({c for c, _ in live})
-        print("PRECHECK FAIL  %d unwaived FAIL(s): %s - no stamp written; fix the draft and run precheck.py again"
-              % (len(live), ", ".join(codes)))
+        print("PRECHECK FAIL  %d unwaived FAIL(s): %s - no stamp written; fix the draft and run precheck.py again "
+              "(precheck.py --contract lists every requirement at once)" % (len(live), ", ".join(codes)))
         # *** ROUNDS, 2026-11-22. THE GATE RECORDED ONLY ITS OWN SUCCESSES. ***
         # Measured that morning: the stamp file held 18 PASS rows and not one failed run, so the
         # rework this gate causes - the rounds a reply spends being refused - had never been a

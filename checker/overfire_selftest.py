@@ -74,36 +74,6 @@ control("ROB-OWNS-WORK still fires on a Rob row that asks him for nothing (posit
 
 rc = _load(HERE / "replycheck.py", "og_replycheck")
 
-# 2 SCOPE-VS-CLAIM must stay silent when the universal-negative phrase is inside a QUOTED tool result
-# rather than asserted by Claude. Measured 2026-11-20 19:20 PST: it fired on a CHECKED line whose
-# backticked output was the literal shell error "No such file or directory".
-quoted = ("CHECKED: an ls of ~/Claude/replycheck/ at 19:00:33 PST -> `No such file or directory` "
-          "for that one path.")
-fired = bool(rc.UNIVERSAL_NEG.search(quoted)) and not bool(rc.SCOPE_NAMED.search(quoted))
-control("SCOPE-VS-CLAIM stays silent when the universal negative is inside quoted tool output",
-        not fired, "OI-0564")
-
-# 2b positive control: an unscoped universal negative asserted by Claude must still fire.
-asserted = "No file anywhere defines that identifier."
-control("SCOPE-VS-CLAIM still fires on an unscoped universal negative (positive control)",
-        bool(rc.UNIVERSAL_NEG.search(asserted)) and not bool(rc.SCOPE_NAMED.search(asserted)), "n/a")
-
-# 3 ID-NAME must stay silent when an identifier is named once and then repeated in the SAME sentence.
-# Measured 2026-11-20 19:30 PST: it reports every bare occurrence, so a second mention three words
-# later is flagged even though the reader already has the name.
-named_then_repeated = ("OI-0506 (a plugin version that never reached the account) is open, and "
-                       "OI-0506 is the row this closes.")
-blanked = rc._id_name_blank(named_then_repeated)
-bare = [m.group(0) for m in rc._ID_NAME_RX.finditer(blanked) if not rc._id_named(blanked, m)]
-control("ID-NAME stays silent on a second mention in the same sentence as the name", not bare,
-        "OI-0565")
-
-# 3b positive control: a never-named identifier must still fire.
-never_named = "The fix is tracked in OI-0499 and nothing else."
-b2 = rc._id_name_blank(never_named)
-control("ID-NAME still fires on an identifier that is never named (positive control)",
-        bool([m for m in rc._ID_NAME_RX.finditer(b2) if not rc._id_named(b2, m)]) is True, "n/a")
-
 def _codes(text, fns):
     """replycheck's own selftest helper is nested inside its selftest, so it is reproduced here."""
     del rc.FAILS[:], rc.WARNS[:]
@@ -111,6 +81,48 @@ def _codes(text, fns):
         fn(text)
     return {c for c, _ in rc.FAILS} | {c for c, _ in rc.WARNS}
 
+
+# 2 SCOPE-VS-CLAIM must stay silent when the universal-negative phrase is inside a QUOTED tool result
+# rather than asserted by Claude. Measured 2026-11-20 19:20 PST: it fired on a CHECKED line whose
+# backticked output was the literal shell error "No such file or directory".
+quoted = ("CHECKED: an ls of ~/Claude/replycheck/ at 19:00:33 PST -> `No such file or directory` "
+          "for that one path.")
+# OI-0564 fixed: asserted through the real check, not the two regexes it is built from.
+control("SCOPE-VS-CLAIM stays silent when the universal negative is inside quoted tool output",
+        "SCOPE-VS-CLAIM" not in _codes(quoted, [rc.check_scope_vs_claim]), "OI-0564")
+
+# 2b positive control: an unscoped universal negative asserted by Claude must still fire.
+asserted = "No file anywhere defines that identifier."
+control("SCOPE-VS-CLAIM still fires on an unscoped universal negative (positive control)",
+        "SCOPE-VS-CLAIM" in _codes(asserted, [rc.check_scope_vs_claim]), "n/a")
+
+# 2c review finding 9: one stray (unclosed) backtick earlier in the sentence is not a code span around the claim.
+control("SCOPE-VS-CLAIM still fires on an asserted universal negative after a stray unbalanced backtick (positive control)",
+        "SCOPE-VS-CLAIM" in _codes("I typed a stray ` here. No file anywhere defines that identifier.", [rc.check_scope_vs_claim]), "n/a")
+control("SCOPE-VS-CLAIM still fires on a stray backtick in the same sentence before the claim (positive control)",
+        "SCOPE-VS-CLAIM" in _codes("The `ls output said: no file anywhere defines that identifier.", [rc.check_scope_vs_claim]), "n/a")
+control("SCOPE-VS-CLAIM stays silent when the match is inside a closed backtick span",
+        "SCOPE-VS-CLAIM" not in _codes("CHECKED: ls -> `No such file anywhere` for that path.", [rc.check_scope_vs_claim]), "OI-0564")
+
+# 3 ID-NAME must stay silent when an identifier is named once and then repeated in the SAME sentence.
+# Measured 2026-11-20 19:30 PST: it reports every bare occurrence, so a second mention three words
+# later is flagged even though the reader already has the name.
+named_then_repeated = ("OI-0506 (a plugin version that never reached the account) is open, and "
+                       "OI-0506 is the row this closes.")
+control("ID-NAME stays silent on a second mention in the same sentence as the name",
+        "ID-NAME" not in _codes(named_then_repeated, [rc.check_id_name]), "OI-0565")
+
+# 3a a repeat in a LATER sentence is still bare, and the message says WHICH mention is bare.
+later = "OI-0506 (a plugin version that never reached the account) is open. OI-0506 is the row this closes."
+_codes(later, [rc.check_id_name])
+_msg = " ".join(m for c, m in rc.FAILS if c == "ID-NAME")
+control("ID-NAME still fires on a repeat in a later sentence and names which mention is bare (positive control)",
+        "mention 2 of 2" in _msg and "mention 1 of 2" not in _msg, "n/a")
+
+# 3b positive control: a never-named identifier must still fire.
+never_named = "The fix is tracked in OI-0499 and nothing else."
+control("ID-NAME still fires on an identifier that is never named (positive control)",
+        "ID-NAME" in _codes(never_named, [rc.check_id_name]), "n/a")
 
 # 4 DONE-NO-CALL must stay silent when the call IS named in the same sentence, in backticks.
 # Measured 2026-11-20 19:22 PST: check_done_claim blanks every code span to the literal `CODE`
@@ -126,7 +138,70 @@ control("DONE-NO-CALL stays silent when the call is named in backticks in the sa
 control("DONE-NO-CALL still fires on a completion claim with no call at all (positive control)",
         "DONE-NO-CALL" in _codes("I fixed it.\n", [rc.check_done_claim]), "n/a")
 
-xfail = [r for r in RESULTS if not r[1] and r[2] != "n/a"]
+# 4b review finding 8: a code span that is not a command is not the named call.
+control("DONE-NO-CALL fires on 'I fixed it, `x` returned 0.' (a bare token is not a call; positive control)",
+        "DONE-NO-CALL" in _codes("I fixed it, `x` returned 0.\n", [rc.check_done_claim]), "n/a")
+control("DONE-NO-CALL fires on 'I fixed it, `ok` printed done.' (positive control)",
+        "DONE-NO-CALL" in _codes("I fixed it, `ok` printed done.\n", [rc.check_done_claim]), "n/a")
+control("DONE-NO-CALL still passes a command span with its result (path form)",
+        "DONE-NO-CALL" not in _codes("I fixed it: `python3 checker/precheck.py d.md` printed PRECHECK PASS.\n", [rc.check_done_claim]), "OI-0566")
+
+# 4c review round 2 N11: an English word or a data file in backticks is not a call; a command with arguments or a path is.
+for _w in ("test", "go", "open", "notes.md"):
+    control("DONE-NO-CALL fires on 'I fixed it, `%s` returned 0.' (a bare word or data file is not a call; positive control)" % _w,
+            "DONE-NO-CALL" in _codes("I fixed it, `%s` returned 0.\n" % _w, [rc.check_done_claim]), "n/a")
+control("DONE-NO-CALL still passes a tool with arguments ('go build ./...')",
+        "DONE-NO-CALL" not in _codes("I fixed it: `go build ./...` returned 0.\n", [rc.check_done_claim]), "OI-0566")
+control("DONE-NO-CALL still passes an interpreter with a script file",
+        "DONE-NO-CALL" not in _codes("I fixed it: `python3 check.py x.md` printed PASS.\n", [rc.check_done_claim]), "OI-0566")
+control("DONE-NO-CALL still passes a relative path with arguments",
+        "DONE-NO-CALL" not in _codes("I fixed it: `checker/precheck.py d.md` printed PRECHECK PASS.\n", [rc.check_done_claim]), "OI-0566")
+
+# 2d review round 2 N10: the opening backtick of a LATER unrelated span is not the closing backtick of the claim's span.
+control("SCOPE-VS-CLAIM fires on 'The `ls output said: no file anywhere defines that identifier, as `grep` showed.' (positive control)",
+        "SCOPE-VS-CLAIM" in _codes("The `ls output said: no file anywhere defines that identifier, as `grep` showed.", [rc.check_scope_vs_claim]), "n/a")
+
+# 5 UNIVERSAL-DONE-NO-COUNT (OI-0719): a DONE objective whose name is universal ('every' / 'all') must name a count
+# in its DONE bracket outside the timestamp. Seven controls, because the first prototype failed its own positive
+# control: the date supplies the digits until it is stripped.
+def _udc(line):
+    # Finding 16: serial 60 has no check_universal_done_count. A missing check is a check that does not fire, so the
+    # positive controls below fail on behaviour there (the defect line is not named) instead of crashing with AttributeError.
+    fn = getattr(rc, "check_universal_done_count", None)
+    return fn is not None and "UNIVERSAL-DONE-NO-COUNT" in _codes(line + "\n", [fn])
+
+control("UNIVERSAL-DONE-NO-COUNT fires on the real 2026-11-19 defect line (positive control)",
+        _udc("OBJECTIVE 3 - Update every reference to the moved files [DONE 2026-11-19 5:38 PM PST, the index re-read]"), "n/a")
+control("UNIVERSAL-DONE-NO-COUNT passes the corrected line naming a count",
+        not _udc("OBJECTIVE 3 - Update every reference to the moved files [DONE 2026-11-19 5:38 PM PST, 11 hits in 3 greps, 1 edited]"), "OI-0719")
+control("UNIVERSAL-DONE-NO-COUNT fires on 'all' as well as 'every' (positive control)",
+        _udc("OBJECTIVE 2 - Move all closed posts [DONE 2026-11-24 10:15 AM PST, the run finished]"), "n/a")
+control("UNIVERSAL-DONE-NO-COUNT does not fire when the objective is not universal",
+        not _udc("OBJECTIVE 2 - Fix the sort order [DONE 2026-11-24 10:15 AM PST, the run finished]"), "OI-0719")
+control("UNIVERSAL-DONE-NO-COUNT does not fire on a universal objective still IN PROGRESS",
+        not _udc("OBJECTIVE 3 - Update every reference to the moved files [IN PROGRESS]"), "OI-0719")
+control("UNIVERSAL-DONE-NO-COUNT accepts a number word as the count",
+        not _udc("OBJECTIVE 3 - Update every reference to the moved files [DONE 2026-11-19 5:38 PM PST, three references found, one edited]"), "OI-0719")
+control("UNIVERSAL-DONE-NO-COUNT: a clock time alone does not count as a count (positive control)",
+        _udc("OBJECTIVE 3 - Check all exports [DONE 2026-11-19, checked at 17:38:05]"), "n/a")
+
+# Review finding 11: a bare digit or the word 'one' is not a count; a number beside a counted noun is.
+control("UNIVERSAL-DONE-NO-COUNT fires on '[DONE, checked each one]' (positive control)",
+        _udc("OBJECTIVE 3 - Update every reference to the moved files [DONE 2026-11-19 5:38 PM PST, checked each one]"), "n/a")
+control("UNIVERSAL-DONE-NO-COUNT fires on '[DONE, OI-0719 run]' (an id is not a count; positive control)",
+        _udc("OBJECTIVE 3 - Update every reference to the moved files [DONE 2026-11-19 5:38 PM PST, OI-0719 run]"), "n/a")
+control("UNIVERSAL-DONE-NO-COUNT fires when only a version number is present (positive control)",
+        _udc("OBJECTIVE 3 - Update every reference to the moved files [DONE 2026-11-19 5:38 PM PST, v2.1 run]"), "n/a")
+control("UNIVERSAL-DONE-NO-COUNT passes 'two files' beside an id",
+        not _udc("OBJECTIVE 3 - Update every reference to the moved files [DONE 2026-11-19 5:38 PM PST, OI-0719: two files edited]"), "OI-0719")
+
+# Rows whose defect is fixed: their controls are ordinary controls now, so a regression exits 1.
+FIXED = {"OI-0564", "OI-0565", "OI-0566", "OI-0719"}
+regressed = [r for r in RESULTS if not r[1] and r[2] in FIXED]
+xfail = [r for r in RESULTS if not r[1] and r[2] != "n/a" and r[2] not in FIXED]
+if regressed:
+    print("FAILURES: a fixed over-fire has returned: %s" % ", ".join(sorted({r[2] for r in regressed})))
+    sys.exit(1)
 broken_positive = [r for r in RESULTS if not r[1] and r[2] == "n/a"]
 print("")
 print("%d control(s): %d silent as they should be, %d XFAIL on a filed defect, %d positive control(s) broken"

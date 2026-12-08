@@ -1140,7 +1140,15 @@ def empty_table_fails(text):
 
 # the ledger writes a newline as the two characters \\n, so "\\nADDED" has no word boundary before ADDED
 OI_ADDED = re.compile(r"(?:(?<=\\n)|\b)ADDED (OI-\d{3,5})\b")
-OI_CLOSED = re.compile(r"(?:(?<=\\n)|\b)CLOSED (OI-\d{3,5})\b|(?:(?<=\\n)|\b)(OI-\d{3,5}) (?:DONE|PARKED)\b")
+# Review round 2, N2/N3: a status counts only in the register's own output shapes, and the words are CASE-SENSITIVE as on serial 60
+# (a lowercase 'do not mark OI-1044 done yet', 'was OI-1044 closed?' or 'we never closed OI-1044' is prose, not a status). The shapes:
+# the openitems.py line 'OI-n STATUS ...' at the start of a line, or the register TSV / table row 'OI-n<TAB>STATUS', 'OI-n\\tSTATUS'
+# (the ledger writes a tab as the two characters \\t) and '| OI-n | STATUS |', optionally behind a 'file:line:' grep prefix.
+_OI_LS = r"(?:^|(?<=\\n))(?:[^\s:|\\]+:){0,2}[ ]*\|?[ ]*"
+_OI_SEP = r"(?:[ \t]+|\\t|[ \t]*\|[ \t]*)+"
+OI_LISTED_OPEN = re.compile(_OI_LS + r"(OI-\d{3,5})" + _OI_SEP + r"\(?OPEN\b", re.M)
+_OI_TERMINAL = r"(?:DONE|PARKED|WON'?T-?DO|CANCEL+ED|SUPERSEDED|DUPLICATE|NOT-REPRODUCED|OUT-OF-SCOPE|RETIRED|CLOSED)"
+OI_CLOSED = re.compile(r"(?:(?<=\\n)|\b)CLOSED (OI-\d{3,5})\b|" + _OI_LS + r"(OI-\d{3,5})" + _OI_SEP + _OI_TERMINAL + r"\b", re.M)
 
 
 def prose_deferred_fails(text):
@@ -1154,14 +1162,37 @@ def prose_deferred_fails(text):
     lines = _ledger_lines()
     if not lines:
         return []
-    added, closed = [], set()
+    # Review finding 14: the LATEST status per row in ledger order decides, not the mere presence of a word anywhere. A row listed
+    # OPEN after it was CLOSED is open again, and every terminal status (DONE, PARKED, WONT-DO, CANCELLED ...) counts as closed.
+    added, status = [], {}
     for ln in lines:
         out = ln.split("\tout=", 1)[1] if "\tout=" in ln else ""
+        ev = []
         for m in OI_ADDED.finditer(out):
-            if m.group(1) not in added:
-                added.append(m.group(1))
-        closed.update(a or b for a, b in OI_CLOSED.findall(out))  # 'CLOSED OI-n' or a register read 'OI-n DONE'
+            ev.append((m.start(), m.group(1), "OPEN", True))
+        for m in OI_LISTED_OPEN.finditer(out):
+            ev.append((m.start(), m.group(1), "OPEN", False))
+        for m in OI_CLOSED.finditer(out):
+            ev.append((m.start(), m.group(1) or m.group(2), "CLOSED", False))
+        for _pos, oid, st, is_add in sorted(ev):
+            if is_add and oid not in added:
+                added.append(oid)
+            status[oid] = st
+    closed = {k for k, v in status.items() if v == "CLOSED"}
+    listed = [k for k, v in status.items() if v == "OPEN"]
     open_new = [x for x in added if x not in closed]
+    # OI-1091: 'ALL OBJECTIVES DONE:' waives the next-steps table, and a 'HANDOFF:' line satisfied the check below, so a
+    # reply could declare everything done while the register (this session's reads and ADDED lines) still listed a row it
+    # names as OPEN (chat 339b7bc6, 2026-12-05, OI-1044 and OI-1045). A DONE claim and an open register row it names, on a
+    # HANDOFF line or anywhere, cannot both be true.
+    if all_done_present(text):
+        named = set(OI_ID_RE.findall(re.sub(r"```.*?```", " ", text, flags=re.S)))
+        still = [x for x in dict.fromkeys(open_new + listed) if x not in closed and (x in open_new or x in named)]
+        if still:
+            return [("PROSE-DEFERRED", "the reply says 'ALL OBJECTIVES DONE:' but the register this session read or wrote still "
+                     "lists %s OPEN. A HANDOFF: line does not close a row, and a DONE line waives the next-steps table only when "
+                     "nothing is open: give each such row a table row, or close it, and drop the DONE line (OI-1091)."
+                     % ", ".join(still))]
     if not open_new:
         return []
     rows_text = "\n".join(numbered_rows(text))
@@ -2122,7 +2153,7 @@ def main():
     if _sixcol is not None:  # O2: closing-block checks warn and log for 7 days (checker/demoted.txt)
         try:
             fails, _dem = _sixcol.split_demoted(fails)
-            _sixcol._log_demoted(_dem)
+            _sixcol._log_demoted(_dem, session_id=session or None)
         except Exception as e:
             log(mode, "note", session=session, detail="demotion failed: %s" % e)
     try:

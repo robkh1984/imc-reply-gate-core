@@ -82,6 +82,73 @@ def review(draft, evidence, key=None, model="sonnet", turns=30, timeout=300):
     return out
 
 
+def write_record(draft, res, data=None, keep_prev=False):
+    """Write <draft>.review and the kept <draft>.reviewed copy from a reviewer's own output and return the DRAFT-SHA256.
+    OI-0627 / OI-0640 / OI-0550 / OI-0655 (core serial 61): the DRAFT and DRAFT-SHA256 lines and both files are written by
+    this function, run by the gate (reviewpanel.py review) or by --record on a ledger-bound answer, so the session under
+    review never types the hash or the record. The hash is the gate's own review_draft_sha_text, the one check_presend_review
+    recomputes. data = the draft's bytes as the reviewer read them (default: the file now); the .reviewed copy holds exactly
+    those bytes, so a draft edited after the review no longer matches the record and is reviewed again.
+    keep_prev (review round 2, N6): the kept .reviewed copy this record replaces is moved to <draft>.reviewed.1 first, because
+    REVIEW-FIX-APPLIED checks 'fixed rows N' against the bytes the EARLIER findings review read (replycheck reads .reviewed.1
+    when it exists). Without keep_prev a stale .reviewed.1 from an older review of the same file name is removed."""
+    sys.path.insert(0, HERE)
+    import replycheck
+    if data is None:
+        data = open(draft, "rb").read()
+    sha = replycheck.review_draft_sha_text(data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n"))  # open() in text mode, as review_draft_sha reads it
+    rec = "DRAFT: %s\nDRAFT-SHA256: %s\n\n%s\n" % (os.path.basename(draft), sha, res)
+    open(draft + ".review", "w", encoding="utf-8").write(rec)
+    if keep_prev and os.path.isfile(draft + ".reviewed"):
+        os.replace(draft + ".reviewed", draft + ".reviewed.1")
+    elif os.path.isfile(draft + ".reviewed.1"):
+        os.remove(draft + ".reviewed.1")
+    with open(draft + ".reviewed", "wb") as f:
+        f.write(data)
+    return sha
+
+
+def standing_record(draft, data=None):
+    """Review finding 2 and round 2 N6: None when <draft>.review is missing, unreadable or binds to neither the draft bytes now nor
+    the kept <draft>.reviewed copy; else {"findings": int or None, "now": True when it binds to the draft bytes now}. A record
+    that stands is the review-once flow (the draft was edited after the review and the record stays valid for the kept copy)."""
+    sys.path.insert(0, HERE)
+    import replycheck
+    try:
+        rt = open(draft + ".review", encoding="utf-8", errors="replace").read()
+    except OSError:
+        return None
+    m = re.search(r"^DRAFT-SHA256:\s*([0-9a-f]{64})", rt, re.M)
+    if not m:
+        return None
+    if data is None:
+        try:
+            data = open(draft, "rb").read()
+        except OSError:
+            return None
+    now = replycheck.review_draft_sha_text(data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n"))
+    try:
+        kept = replycheck._file_sha(draft + ".reviewed")
+    except Exception:
+        kept = None
+    if m.group(1) not in (now, kept):
+        return None
+    return {"findings": findings_count(rt), "now": m.group(1) == now}
+
+
+def record_stands(draft, data=None):
+    """True when <draft>.review already binds to this draft (see standing_record). A standing clean record is never rewritten by
+    a later panel run, so a clean record cannot become a blocking one, and the kept .reviewed copy 'fixed rows N' is checked
+    against is never replaced by the edited draft."""
+    return standing_record(draft, data) is not None
+
+
+def record_shape_ok(res):
+    """The reviewer's output carries what a record needs: a FINDINGS: line, a RECOMMENDATION-CHECK: line and a VERIFIED: line."""
+    return (findings_count(res) is not None and bool(re.search(r"^\s*RECOMMENDATION-CHECK:", res, re.M))
+            and bool(re.search(r"^\s*VERIFIED:", res, re.M)))
+
+
 def _norm(t):
     return re.sub(r"\s+", " ", t).strip()
 
@@ -260,13 +327,7 @@ if __name__ == "__main__":
         _ok, _why = bind_ok(res, _lp, draft=draft)
         if not _ok:
             print("RECORD REFUSED: %s" % _why); sys.exit(2)
-        import hashlib
-        t = open(draft, encoding="utf-8", errors="replace").read()
-        keep = [l for l in t.split("\n") if not re.match(r"^\s*\*{0,2}PRE-SEND REVIEW\*{0,2}\s*:", l, re.I) and not l.startswith("REPLYGATE")]
-        sha = hashlib.sha256("\n".join(keep).encode("utf-8")).hexdigest()
-        rec = "DRAFT: %s\nDRAFT-SHA256: %s\n\n%s\n" % (os.path.basename(draft), sha, res)
-        open(draft + ".review", "w", encoding="utf-8").write(rec)
-        shutil.copyfile(draft, draft + ".reviewed")
+        sha = write_record(draft, res)
         print("RECORD WRITTEN %s.review (findings=%s, sha256 %s); the reviewed bytes are kept as %s.reviewed"
               % (draft, findings_count(res), sha[:16], draft)); sys.exit(0)
     if not a or a[0].startswith("-") or "--evidence" not in a:

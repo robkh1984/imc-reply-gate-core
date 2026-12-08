@@ -26,4 +26,18 @@ chk("CONTROL Rob typed earlier, then a scheduled trigger fired into the session 
 chk("POSITIVE Rob typed, then Stop-hook feedback (isMeta) -> TABLE-VIA-FINAL-TEXT named", "TABLE-VIA-FINAL-TEXT" in run([user({"kind": "human"}), A, {"type": "user", "isMeta": True, "message": {"content": "Stop hook feedback: x"}}]))
 chk("CONTROL final-text table in a turn with no origin -> TABLE-VIA-FINAL-TEXT absent", "TABLE-VIA-FINAL-TEXT" not in run([user()]))
 chk("CONTROL table-less final text in a turn Rob typed -> TABLE-VIA-FINAL-TEXT absent", "TABLE-VIA-FINAL-TEXT" not in run([user({"kind": "human"})], "Sent."))
+# OI-1083: the scheduled-run harness wraps a PushNotification in <routine_summary> tags; the closing tag is a line after the
+# table, and TABLE-NOT-LAST counted it as text after the table.
+sys.path.insert(0, HERE)
+import sixcol
+SIX = "Done.\n\n" + sixcol.NEW_HEADER_TEXT + "\n|---|---|---|---|---|---|\n| 1 | a | Claude | b | c | d |"
+chk("OI-1083 a six-column table wrapped in <routine_summary> tags -> TABLE-NOT-LAST absent", not sixcol.table_last_fails("<routine_summary>\n" + SIX + "\n</routine_summary>\n"))
+chk("OI-1083 CONTROL real text after the table inside the wrapper -> TABLE-NOT-LAST still named", bool(sixcol.table_last_fails("<routine_summary>\n" + SIX + "\nAnd one more thing.\n</routine_summary>\n")))
+chk("OI-1083 CONTROL real text after an unwrapped table -> TABLE-NOT-LAST still named", bool(sixcol.table_last_fails(SIX + "\nAnd one more thing.\n")))
+import tempfile as _tf
+with _tf.NamedTemporaryFile("w", suffix=".md", delete=False) as _f:
+    _f.write("<routine_summary>\n" + SIX + "\n</routine_summary>\n"); _dp = _f.name
+_rc = subprocess.run([sys.executable, os.path.join(HERE, "replycheck.py"), _dp], capture_output=True, text=True, env=dict(os.environ, HOME=HOMEDIR))
+os.unlink(_dp)
+chk("OI-1083 replycheck.py on the wrapped draft does not name TABLE-NOT-LAST", "TABLE-NOT-LAST" not in _rc.stdout + _rc.stderr)
 print("TABLEFINAL SELFTEST OK" if not bad else "TABLEFINAL SELFTEST BAD %d" % bad); sys.exit(1 if bad else 0)
